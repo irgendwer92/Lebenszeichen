@@ -14,6 +14,11 @@ const COMMANDS: &[&str] = &[
     "scan_code",
     "share_text",
     "refresh_push",
+    "ble_scan",
+    "ble_connect",
+    "ble_write",
+    "ble_receive",
+    "ble_close",
 ];
 
 fn main() {

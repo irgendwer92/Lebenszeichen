@@ -606,3 +606,16 @@ label.check {
   color: var(--muted);
   font-size: 0.9rem;
 }
+
+/* The check code of the satellite setup, large enough to compare at a glance. */
+.ble-code {
+  font-size: 2.4em;
+  font-weight: bold;
+  letter-spacing: 0.15em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ble-error {
+  color: var(--danger);
+}

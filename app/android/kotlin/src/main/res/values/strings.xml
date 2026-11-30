@@ -34,4 +34,7 @@
 
     <!-- Event log -->
     <string name="lz_log_unreadable">Log not readable: %1$s</string>
+    <string name="lz_error_ble_off">Turn on Bluetooth, then try again.</string>
+    <string name="lz_error_ble_permission">Without the Bluetooth permission the app cannot find the satellite.</string>
+    <string name="lz_error_ble_failed">Bluetooth: %1$s</string>
 </resources>

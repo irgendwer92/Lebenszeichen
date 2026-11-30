@@ -15,7 +15,10 @@ import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.NotificationManagerCompat
 import app.tauri.annotation.ActivityCallback
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
@@ -31,7 +34,14 @@ import org.unifiedpush.android.connector.UnifiedPush
  * to receive and answer a request; that works without this class and
  * without the WebView.
  */
-@TauriPlugin
+@TauriPlugin(
+    permissions = [
+        // Android 12 and later; scanning never derives a location.
+        Permission(strings = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT], alias = "bluetooth"),
+        // Before Android 12, scanning needs the location permission.
+        Permission(strings = [Manifest.permission.ACCESS_FINE_LOCATION], alias = "bluetoothOld"),
+    ],
+)
 class LebenszeichenPlugin(private val activity: Activity) : Plugin(activity) {
     /**
      * Also renews the notification channel, so its name follows a change of
@@ -286,7 +296,95 @@ class LebenszeichenPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    // ---- Satellite setup over Bluetooth LE: bytes only, see SatelliteBle.
+
+    private fun bluetoothAlias() = if (Build.VERSION.SDK_INT >= 31) "bluetooth" else "bluetoothOld"
+
+    /** Off the main thread; a failure rejects with its text. */
+    private fun ble(invoke: Invoke, work: () -> JSObject) {
+        Thread {
+            try {
+                invoke.resolve(work())
+            } catch (e: Exception) {
+                invoke.reject(Texts.get(activity, R.string.lz_error_ble_failed, e.message ?: e.toString()))
+            }
+        }.start()
+    }
+
+    /** Asks for the permission if needed, then scans for satellites in setup mode. */
+    @Command
+    fun bleScan(invoke: Invoke) {
+        if (getPermissionState(bluetoothAlias()) != PermissionState.GRANTED) {
+            requestPermissionForAlias(bluetoothAlias(), invoke, "bleScanPermission")
+            return
+        }
+        bleScanNow(invoke)
+    }
+
+    @PermissionCallback
+    private fun bleScanPermission(invoke: Invoke) {
+        if (getPermissionState(bluetoothAlias()) == PermissionState.GRANTED) {
+            bleScanNow(invoke)
+        } else {
+            invoke.reject(Texts.get(activity, R.string.lz_error_ble_permission))
+        }
+    }
+
+    private fun bleScanNow(invoke: Invoke) {
+        if (!SatelliteBle.enabled(activity)) {
+            invoke.reject(Texts.get(activity, R.string.lz_error_ble_off))
+            return
+        }
+        ble(invoke) {
+            val list = JSArray()
+            for (found in SatelliteBle.scan(activity, BLE_SCAN_MILLIS)) {
+                list.put(JSObject().apply {
+                    put("name", found.name)
+                    put("address", found.address)
+                })
+            }
+            JSObject().apply { put("devices", list) }
+        }
+    }
+
+    @Command
+    fun bleConnect(invoke: Invoke) {
+        val address = invoke.getArgs().getString("address", "") ?: ""
+        ble(invoke) { JSObject().apply { put("mtu", SatelliteBle.connect(activity, address)) } }
+    }
+
+    @Command
+    fun bleWrite(invoke: Invoke) {
+        val data = invoke.getArgs().getString("data", "") ?: ""
+        ble(invoke) {
+            SatelliteBle.write(SatelliteBle.unhex(data))
+            JSObject()
+        }
+    }
+
+    /** The next notification as hex, `null` if none came in time, or `closed`. */
+    @Command
+    fun bleReceive(invoke: Invoke) {
+        val millis = invoke.getArgs().optLong("millis", 1000L)
+        Thread {
+            val answer = JSObject()
+            try {
+                answer.put("data", SatelliteBle.receive(millis)?.let { SatelliteBle.hex(it) } ?: JSONObject.NULL)
+            } catch (e: SatelliteBle.Failure) {
+                answer.put("closed", true)
+            }
+            invoke.resolve(answer)
+        }.start()
+    }
+
+    @Command
+    fun bleClose(invoke: Invoke) {
+        SatelliteBle.close()
+        invoke.resolve()
+    }
+
     companion object {
+        private const val BLE_SCAN_MILLIS = 5000L
         private const val NTFY_PACKAGE = "io.heckel.ntfy"
         /** The name of the app, as the distributor shows it; not translated. */
         private const val MESSAGE_FOR_DISTRIBUTOR = "Lebenszeichen"

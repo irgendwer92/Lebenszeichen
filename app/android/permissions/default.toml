@@ -12,4 +12,9 @@ permissions = [
   "allow-scan-code",
   "allow-share-text",
   "allow-refresh-push",
+  "allow-ble-scan",
+  "allow-ble-connect",
+  "allow-ble-write",
+  "allow-ble-receive",
+  "allow-ble-close",
 ]

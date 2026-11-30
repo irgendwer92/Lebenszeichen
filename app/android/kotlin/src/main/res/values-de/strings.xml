@@ -33,4 +33,7 @@
 
     <!-- Event log -->
     <string name="lz_log_unreadable">Protokoll nicht lesbar: %1$s</string>
+    <string name="lz_error_ble_off">Schalte Bluetooth ein und versuche es noch einmal.</string>
+    <string name="lz_error_ble_permission">Ohne die Bluetooth-Berechtigung findet die App den Satelliten nicht.</string>
+    <string name="lz_error_ble_failed">Bluetooth: %1$s</string>
 </resources>
