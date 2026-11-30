@@ -897,6 +897,14 @@ open until the ESP32-C6 passes them.
       ESP32-C6, 2026-11-30: `lz satellite remove` on the test person; the
       satellite wiped its state and came back in setup mode (purple). The
       flash dump is covered by the model only.
+- [x] Setup over BLE (decisions 14 and 15): a new satellite added from the
+      Android app, and the WiFi of an installed one changed, both through to
+      "relay reached"; the code compared on the phone and the OLED and
+      confirmed on both.
+      (Rust and C vectors and fuzzing, `ble_vectors`; ESP32-C6 and the
+      Fairphone, 2026-11-30. A first run ended early when a loose wire cut
+      the satellite's power; the WiFi change from a laptop script lost the
+      final status until the satellite waited for the phone to leave.)
 - [ ] Satellite clock 15 minutes off: warning on the OLED, nothing sent.
 - [ ] Satellite offline, press, back online: the response arrives with the
       time of the press.
