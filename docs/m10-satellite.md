@@ -77,8 +77,12 @@ ends the group, `m9-hardening.md`). This is "approach B" of the roadmap
     token, channel key) **and all contact records**; the channel carries only
     later changes. The satellite draws its own reader identifier and
     replaces the enrolment token at once.
+    *Refined on 2026-11-30:* the code is confirmed on the phone **and** with
+    a press on the satellite, which otherwise could not know that the person
+    saw matching digits; protocol in `wire-format.md`, "Setup over BLE".
 15. **Changing WiFi**: setup mode again from the phone; keys and contacts
-    stay. **Factory reset**: the button held for about 10 seconds at
+    stay; *decided on 2026-11-30:* an installed satellite enters setup mode
+    when the button is held at power-on and released after 2 to 10 seconds. **Factory reset**: the button held for about 10 seconds at
     power-on wipes everything, as a removal does. Boards without a display
     (a printed fixed code) come later.
 16. **C library**: one pure C99 core (`lz_core`: envelopes, crypto, message
