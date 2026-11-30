@@ -835,6 +835,10 @@ open until the ESP32-C6 passes them.
       interval is refused on the satellite; a request sent from the phone
       disables the ask button.
       (model: `asking_obeys_the_rules_of_the_contact_and_the_phone_sees_it`, `requests_made_elsewhere_reach_the_satellite`)
+      ESP32-C6, 2026-11-30: the ask button (bound with `lz satellite
+      settings`) sent a request that reached the user's phone; the answer
+      from the phone showed as "✓ Owner" on the OLED. The refusals are
+      still to be seen (the test rules have no minimum interval).
 - [ ] Settings changed on one full device reach the satellite and the
       other full devices.
       (model: `settings_propagate_between_full_devices_and_down`)
