@@ -879,10 +879,14 @@ open until the ESP32-C6 passes them.
 - [ ] Full devices drop every down type and the satellite every up type and
       anything unknown; replays are dropped after a restart.
       (model: `the_satellite_cannot_act_as_a_full_device`, `the_satellite_drops_up_types_and_replays_after_a_restart`)
-- [ ] Removing a full device while there is a satellite: the satellite stays
+- [x] Removing a full device while there is a satellite: the satellite stays
       linked and gets the new send token; the removed device's send to the
       channel is refused.
-      (model: `removing_a_full_device_keeps_the_satellite_and_rotates_the_send_token`)
+      (model: `removing_a_full_device_keeps_the_satellite_and_rotates_the_send_token`;
+      ESP32-C6, 2026-11-30: "Bench" (`lz`) removed on the phone deleted its
+      state, and the satellite went on showing requests. Bench first said
+      "satellite removed", mistaking its lock-out from the channel for a
+      removed satellite; fixed: only a deleted channel means that.)
 - [ ] Removing the satellite: it deletes its state on the next connection;
       the group stays; a dump of its flash cannot subscribe to any mailbox.
       (model: `removing_the_satellite_locks_it_out_and_it_wipes_itself`)

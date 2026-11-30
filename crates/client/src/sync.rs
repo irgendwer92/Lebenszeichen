@@ -247,8 +247,11 @@ impl<R: Relay> Ctx<R> {
                         continue;
                     }
                     let device = self.load()?;
-                    // The channel of a satellite is gone, or this device
-                    // may no longer read it: the satellite was removed.
+                    // The channel of a satellite is gone: the satellite was
+                    // removed (removing it deletes the channel). If only this
+                    // device may no longer read it, this device was locked
+                    // out because it was removed; that is said once the sync
+                    // mailbox refuses it too, not as a removed satellite.
                     let channel = mailbox.and_then(|m| {
                         device
                             .satellites
@@ -256,8 +259,14 @@ impl<R: Relay> Ctx<R> {
                             .find(|s| s.relay == relay && s.mailbox == m)
                             .map(|s| s.reader)
                     });
+                    if channel.is_some() && code == "unknown_reader" {
+                        if group_gone && self.settle_group(&live, lost_reader, &mut notices)? {
+                            return Ok(notices);
+                        }
+                        continue;
+                    }
                     if let Some(reader) = channel
-                        && (code == "unknown_mailbox" || code == "unknown_reader")
+                        && code == "unknown_mailbox"
                     {
                         if let Some(notice) = self.satellite_gone(&reader)? {
                             notices.push(notice);

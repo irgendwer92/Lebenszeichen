@@ -905,8 +905,16 @@ async fn removing_a_full_device_keeps_the_satellite_and_rotates_the_send_token()
         "{notices:?}"
     );
     assert_eq!(bert.sync().await.len(), 1);
-    // The removed laptop gets nothing more there.
-    laptop.ctx.sync().await.unwrap();
+    // The removed laptop gets nothing more there, and does not mistake
+    // being locked out of the channel for a removed satellite (seen on the
+    // ESP32-C6 setup, 2026-11-30).
+    let notices = laptop.ctx.sync().await.unwrap();
+    assert!(
+        !notices
+            .iter()
+            .any(|n| matches!(n, Notice::SatelliteGone { .. })),
+        "{notices:?}"
+    );
     assert!(!laptop.ctx.store.path().exists(), "it deleted its state");
 }
 
