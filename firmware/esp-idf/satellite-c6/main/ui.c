@@ -21,6 +21,7 @@ static char s_note_big[48], s_note_small[64];
 static uint64_t s_note_until;
 static uint64_t s_active_at;
 static volatile int s_wake;
+static int s_redraw;
 static int s_screen_on = 1, s_last_minute = -1;
 
 static uint64_t uptime_s(void)
@@ -271,6 +272,7 @@ static void h_status(void *user, const lz_esp_status *st)
 {
     (void)user;
     s_st = *st;
+    s_redraw = 1; /* the top line changed: drawn on the next tick */
     if (offline()) {
         if (!s_offline_since) s_offline_since = uptime_s() ? uptime_s() : 1;
     } else {
@@ -286,10 +288,11 @@ static void h_tick(void *user, const lz_ctx *ctx)
     uint64_t up = uptime_s();
     /* Redraw for the clock, a note running out, the screen timeout, a
      * press that woke the display, the warning grace. */
-    if (minute != s_last_minute || s_wake || up == s_note_until ||
+    if (minute != s_last_minute || s_wake || s_redraw || up == s_note_until ||
         up - s_active_at == SCREEN_OFF_S ||
         (s_offline_since && up - s_offline_since == WARN_GRACE_S) || !s_screen_on) {
         s_last_minute = minute;
+        s_redraw = 0;
         render(ctx);
     }
 }
