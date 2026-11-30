@@ -825,6 +825,11 @@ open until the ESP32-C6 passes them.
       a later press still sends ✓; the phone sends no second reported
       answer.
       (model: `reported_answers_after_the_waiting_time_only_where_allowed_once`)
+      ESP32-C6, 2026-11-30: preset "asleep" for 1 h, waiting time 1 min,
+      reported answers allowed for Owner: the long press showed "asleep
+      until 16:42" with the yellow light, the phone's request got "asleep
+      (reported)" after a minute, and a press then sent ✓. Not yet seen:
+      a contact without permission gets nothing.
 - [ ] A shared state of the satellite is answered by the phone after its
       waiting time; "Phone empty" shared by the phone is answered by the
       satellite; a clear on either side ends it on both; an own unshared
