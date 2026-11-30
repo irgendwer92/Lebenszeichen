@@ -883,6 +883,9 @@ open until the ESP32-C6 passes them.
 - [ ] Removing the satellite: it deletes its state on the next connection;
       the group stays; a dump of its flash cannot subscribe to any mailbox.
       (model: `removing_the_satellite_locks_it_out_and_it_wipes_itself`)
+      ESP32-C6, 2026-11-30: `lz satellite remove` on the test person; the
+      satellite wiped its state and came back in setup mode (purple). The
+      flash dump is covered by the model only.
 - [ ] Satellite clock 15 minutes off: warning on the OLED, nothing sent.
 - [ ] Satellite offline, press, back online: the response arrives with the
       time of the press.
