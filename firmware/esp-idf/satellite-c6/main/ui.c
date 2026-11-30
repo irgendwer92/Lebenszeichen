@@ -163,6 +163,14 @@ static void render(const lz_ctx *ctx)
                 pos += len;
             }
             disp_text(&font_small, 0, 42, line, pos, DISP_W);
+        } else if (v.state_set) {
+            char until[8];
+            int n;
+            hhmm(until, v.state_until);
+            n = snprintf(line, sizeof(line), "%.*s until %s", (int)v.state_reason.len,
+                         (const char *)v.state_reason.b, until);
+            if (n > (int)sizeof(line) - 1) n = (int)sizeof(line) - 1;
+            disp_text(&font_small, 0, 42, line, (size_t)n, DISP_W);
         }
         disp_text(&font_small, 0, 54, "Press to answer", SIZE_MAX, DISP_W);
     } else if (v.n_answers) {
@@ -250,6 +258,23 @@ static void h_event(void *user, const lz_ctx *ctx, const lz_event *ev)
             note("Not yet", small);
         }
         break;
+    case LZ_EV_STATE: {
+        /* Feedback for a long press, also while a request hides the
+         * state line. */
+        lz_view_t v;
+        lz_view(ctx, &v);
+        if (v.state_set) {
+            char big[48];
+            hhmm(at, v.state_until);
+            snprintf(big, sizeof(big), "%.*s", (int)v.state_reason.len,
+                     (const char *)v.state_reason.b);
+            snprintf(small, sizeof(small), "until %s", at);
+            note(big, small);
+        } else {
+            note("State ended", NULL);
+        }
+        break;
+    }
     case LZ_EV_OUTBOX_FULL:
         note("Not sent", "Too much waiting to go out");
         break;
