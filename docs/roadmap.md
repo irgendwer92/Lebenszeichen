@@ -187,11 +187,13 @@ Scope:
 - Test behavior on relay outage, clock deviation and lost device.
 - **Done when:** someone without prior knowledge can set up a relay and pair two devices using the guide.
 
-### M10 – Satellite (microcontroller client)
+### M10 – Satellite (microcontroller client) (first part merged on 2026-11-30)
 - A standalone microcontroller client (approach B below): an ESP32-C6 with OLED and button speaks the protocol with the relay itself, shows an open request and answers it with a press, answers with a reported state (long press, later a sensor), shares states with the own devices both ways, and can ask a contact with its own button. New device role "satellite": all contacts, no group key, a narrow channel to the own devices.
 - A read token per reader on the relay, so that removing any device locks it out of the contact mailboxes.
 - Later in the milestone: a portable C library for ESP-IDF, Arduino and the Pico SDK, with MicroPython, CircuitPython, PlatformIO and ESPHome support. Setup via BLE, to be decided.
 - Plan, decisions and test plan in `m10-satellite.md`.
+- First part merged on 2026-11-30 (PR #35): reader tokens on the relay (schema 3, deployed), the satellite role in the client, `lz satellite` and the app, the C library `lz_core` with host tests and Rust test vectors, and the ESP-IDF adapter with firmware for the ESP32-C6 SuperMini (setup over USB serial). Tested on the hardware with the user's own devices: answering, asking, reported answers, shared states, settings and rules, removing the satellite and a full device. The tests found and fixed messages applied out of order between own devices (a request discarded behind one answered elsewhere, a response before the note of its request), expired requests reopening when the expiry grows, and a removed device reporting its satellites as removed.
+- Still open: setup over BLE from Android; the Arduino, Pico SDK, MicroPython, CircuitPython, PlatformIO and ESPHome wrappers; the mirror repository `lebenszeichen-c`; the TweetNaCl diff against upstream; on the hardware the clock warning, the weekly limit and ask refusals, and contacts paired later.
 
 ### Later
 iOS and macOS, publication in stores, third-party relays, microcontroller clients.
