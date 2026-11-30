@@ -212,6 +212,7 @@ static void h_led(void *user, int led)
 {
     (void)user;
     s_core_led = led;
+    s_redraw = 1; /* the light follows on the next tick */
 }
 
 static void h_event(void *user, const lz_ctx *ctx, const lz_event *ev)
