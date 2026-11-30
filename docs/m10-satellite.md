@@ -830,7 +830,9 @@ open until the ESP32-C6 passes them.
       (model: `rules_changed_on_the_phone_reach_the_satellite`)
       ESP32-C6, 2026-11-30: an expiry of 3 minutes set with `lz rules`
       reached the satellite; the request disappeared from it after about
-      3 minutes. The weekly limit is still to be seen.
+      3 minutes. Setting 24 hours again reopened it (fixed: a request that
+      expired stays closed, `wire-format.md`, "Rules that change"); after
+      the fix it stayed off. The weekly limit is still to be seen.
 - [ ] A contact paired on the phone appears on the satellite; a contact
       ended disappears from it.
       (model: `a_contact_paired_later_reaches_the_satellite`)
@@ -858,6 +860,9 @@ open until the ESP32-C6 passes them.
       settings`) sent a request that reached the user's phone; the answer
       from the phone showed as "✓ Owner" on the OLED. The refusals are
       still to be seen (the test rules have no minimum interval).
+      `lz`, offline meanwhile, first dropped the answer because it read it
+      before `sat_asked` (fixed: responses to unknown requests are kept);
+      after the fix it reported "Owner: ✓" and closed the ask.
 - [ ] Settings changed on one full device reach the satellite and the
       other full devices.
       (model: `settings_propagate_between_full_devices_and_down`)
