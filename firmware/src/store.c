@@ -13,7 +13,7 @@
 #include "internal.h"
 
 #define MAGIC "LZSB"
-#define VERSION 1
+#define VERSION 2 /* 2: held requests per ledger (2026-11-30); 1 is read too */
 
 /* ---- writing, streamed through a small buffer ---- */
 
@@ -130,6 +130,11 @@ static void sw_ledger(sw *w, const lz_ledger *l)
         sw_u8(w, l->e[i].answered ? 1 : 0);
         sw_u64(w, l->e[i].answered_at);
         sw_u8(w, l->e[i].reported ? 1 : 0);
+    }
+    sw_u8(w, l->nheld);
+    for (i = 0; i < l->nheld; i++) {
+        sw_bytes(w, l->held[i].id, 16);
+        sw_u64(w, l->held[i].at);
     }
 }
 
@@ -274,7 +279,7 @@ int lz_save_buf(const lz_ctx *ctx, uint8_t *buf, size_t cap, size_t *len)
 size_t lz_save_max(void)
 {
     const size_t seen_entry = 16 + 8, entry = 16 + 8 + 1 + 8 + 1;
-    size_t ledger = 1 + 1 + 8 + LZ_MAX_REQUESTS * entry;
+    size_t ledger = 1 + 1 + 8 + LZ_MAX_REQUESTS * entry + 1 + LZ_MAX_HELD * (16 + 8);
     size_t contact = 32 + 1 + 32 + 33 + 33 + (1 + LZ_MAX_NAME_LEN) + 4 * 32 +
                      (1 + LZ_MAX_URL_LEN) + 2 * (10 + 24) + 2 + 24 + 1 + 2 * ledger + 8 + 1 +
                      LZ_MAX_SEEN * seen_entry + 1 + 1 + (1 + LZ_MAX_REASON_LEN) + 16;
@@ -326,7 +331,7 @@ static void rd_seen(lz_rd *r, lz_seen_entry *e, uint8_t *n, uint8_t cap, uint64_
     }
 }
 
-static void rd_ledger(lz_rd *r, lz_ledger *l)
+static void rd_ledger(lz_rd *r, lz_ledger *l, int version)
 {
     uint8_t i;
     memset(l, 0, sizeof *l);
@@ -347,19 +352,32 @@ static void rd_ledger(lz_rd *r, lz_ledger *l)
         /* Kept sorted by time, as everything else assumes. */
         if (i > 0 && l->e[i].at < l->e[i - 1].at) r->err = LZ_E_VALUE;
     }
+    if (version < 2) return;
+    l->nheld = lz_rd_u8(r);
+    if (r->err == LZ_OK && l->nheld > LZ_MAX_HELD) r->err = LZ_E_LIMIT;
+    if (r->err != LZ_OK) {
+        l->nheld = 0;
+        return;
+    }
+    for (i = 0; i < l->nheld; i++) {
+        lz_rd_bytes(r, l->held[i].id, 16);
+        l->held[i].at = lz_rd_u64(r);
+    }
 }
 
 static int parse(lz_ctx *ctx, const uint8_t *blob, size_t len)
 {
     lz_rd r;
     const uint8_t *magic;
-    int i;
+    int i, version;
     uint8_t n;
 
     lz_rd_init(&r, blob, len);
     magic = lz_rd_take(&r, 4);
     if (!magic || memcmp(magic, MAGIC, 4) != 0) return LZ_E_VALUE;
-    if (lz_rd_u8(&r) != VERSION) return r.err != LZ_OK ? r.err : LZ_E_VERSION;
+    version = lz_rd_u8(&r);
+    if (r.err != LZ_OK) return r.err;
+    if (version != 1 && version != VERSION) return LZ_E_VERSION;
     lz_rd_bytes(&r, ctx->reader, 16);
     lz_rd_text(&r, &ctx->wifi_name_len, ctx->wifi_name, LZ_MAX_WIFI_NAME_LEN);
     lz_rd_text(&r, &ctx->wifi_password_len, ctx->wifi_password, LZ_MAX_WIFI_PASSWORD_LEN);
@@ -419,8 +437,8 @@ static int parse(lz_ctx *ctx, const uint8_t *blob, size_t len)
         c->flags.ask_button = lz_rd_u8(&r);
         lz_rd_stamp(&r, &c->flags_stamp);
         c->ended = lz_rd_flag(&r);
-        rd_ledger(&r, &c->incoming);
-        rd_ledger(&r, &c->outgoing);
+        rd_ledger(&r, &c->incoming, version);
+        rd_ledger(&r, &c->outgoing, version);
         rd_seen(&r, c->seen, &c->seen_n, LZ_MAX_SEEN, &c->seen_floor);
         c->answer_shown = lz_rd_flag(&r);
         if (c->answer_shown) {

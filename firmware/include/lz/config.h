@@ -41,6 +41,13 @@
 #define LZ_MAX_CHANNEL_SEEN 64
 #endif
 
+/* Requests per contact discarded because another one was open, kept until
+ * they expire in case an answer from another own device shows that the
+ * open one was answered before they were sent. */
+#ifndef LZ_MAX_HELD
+#define LZ_MAX_HELD 4
+#endif
+
 /* Envelopes waiting to be delivered. */
 #ifndef LZ_OUTBOX_SIZE
 #define LZ_OUTBOX_SIZE 16
@@ -78,6 +85,9 @@
 #endif
 #if LZ_MAX_SEEN < 4 || LZ_MAX_SEEN > 250 || LZ_MAX_CHANNEL_SEEN < 4 || LZ_MAX_CHANNEL_SEEN > 250
 #error "LZ_MAX_SEEN and LZ_MAX_CHANNEL_SEEN must be 4..250"
+#endif
+#if LZ_MAX_HELD < 1 || LZ_MAX_HELD > 16
+#error "LZ_MAX_HELD must be 1..16"
 #endif
 #if LZ_OUTBOX_SIZE < 4 || LZ_OUTBOX_SIZE > 250
 #error "LZ_OUTBOX_SIZE must be 4..250"

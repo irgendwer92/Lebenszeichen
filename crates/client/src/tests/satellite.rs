@@ -167,6 +167,40 @@ async fn an_answer_elsewhere_turns_the_light_off() {
 }
 
 #[tokio::test]
+async fn a_request_after_an_answer_on_the_satellite_reaches_a_phone_that_was_offline() {
+    // Found on the ESP32-C6 (2026-11-30): the phone reads the contact's
+    // second request before the channel tells it the satellite answered the
+    // first one; it must not discard the second for good.
+    let world = World::new();
+    let (mut phone, mut bert) = paired(&world).await;
+    let mut satellite = satellite_of(&world, &mut phone).await;
+    bert.ctx.request("Anna").await.unwrap();
+    satellite.poll().await;
+    phone.sync().await;
+    world.advance(MINUTE);
+    assert_eq!(satellite.press(), 1);
+    satellite.poll().await;
+    bert.sync().await;
+    world.advance(7 * HOUR);
+    bert.ctx.request("Anna").await.unwrap();
+    satellite.poll().await;
+    assert_eq!(satellite.state().open_requests(world.now()), ["Bert"]);
+
+    let notices = phone.sync().await;
+    let requests = notices
+        .iter()
+        .filter(|n| matches!(n, Notice::Request { name } if name == "Bert"))
+        .count();
+    assert_eq!(requests, 1, "{notices:?}");
+    let now = world.now();
+    assert!(phone.contact("Bert").state.open_request(now).is_some());
+    // And the phone's answer closes it everywhere.
+    phone.ctx.respond("Bert").await.unwrap();
+    satellite.poll().await;
+    assert!(satellite.state().open_requests(world.now()).is_empty());
+}
+
+#[tokio::test]
 async fn requests_made_elsewhere_reach_the_satellite() {
     let world = World::new();
     let (mut phone, mut bert) = paired(&world).await;

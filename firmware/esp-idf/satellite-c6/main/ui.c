@@ -8,7 +8,10 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_log.h"
 #include "ui.h"
+
+static const char *TAG = "ui";
 
 #define SCREEN_OFF_S 60 /* with nothing to show, the OLED goes dark */
 #define NOTE_S 5
@@ -211,6 +214,7 @@ static void h_view(void *user, const lz_ctx *ctx)
 static void h_led(void *user, int led)
 {
     (void)user;
+    ESP_LOGI(TAG, "led %d", led);
     s_core_led = led;
     s_redraw = 1; /* the light follows on the next tick */
 }
@@ -221,6 +225,8 @@ static void h_event(void *user, const lz_ctx *ctx, const lz_event *ev)
     char small[64], at[8];
     int nl = ev->name.len;
     const char *nm = (const char *)ev->name.b;
+    ESP_LOGI(TAG, "event %d contact %d kind %d at %llu", ev->type, ev->contact, ev->kind,
+             (unsigned long long)ev->at);
     switch (ev->type) {
     case LZ_EV_ANSWERED:
         board_light(LIGHT_FLASH);

@@ -812,8 +812,16 @@ open until the ESP32-C6 passes them.
       device is `lz` showed "Owner wants a sign of life" for a request from
       the user's phone, and a press answered it on the phone. The full
       device withdrawing its display is still to be seen in the app.)
-- [ ] Request answered on the phone: the satellite's light goes off.
-      (model: `an_answer_elsewhere_turns_the_light_off`)
+- [x] Request answered on the phone: the satellite's light goes off.
+      (model: `an_answer_elsewhere_turns_the_light_off`; ESP32-C6,
+      2026-11-30: answered with `lz respond`, the satellite closed the
+      request and turned the light off in the same second.)
+- [ ] A full device that was offline while the satellite answered gets the
+      contact's next request (found on the ESP32-C6, 2026-11-30: `lz` read
+      the second request before the channel's `sat_answered` and discarded
+      it; fixed by keeping such requests, `wire-format.md`, "Answers that
+      arrive late").
+      (model: `a_request_after_an_answer_on_the_satellite_reaches_a_phone_that_was_offline`)
 - [ ] Rules changed on the phone reach the satellite; a request beyond the
       weekly limit is discarded by phone and satellite alike.
       (model: `rules_changed_on_the_phone_reach_the_satellite`)

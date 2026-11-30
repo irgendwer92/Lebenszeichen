@@ -127,7 +127,10 @@ static void buttons_task(void *arg)
                 long_sent = 0;
                 if (s_on_any) s_on_any();
             } else if (ans == 1) {
-                if (armed && !long_sent) lz_esp_press();
+                if (armed && !long_sent) {
+                    ESP_LOGI(TAG, "press");
+                    lz_esp_press();
+                }
                 armed = 1;
             }
         }
@@ -135,6 +138,7 @@ static void buttons_task(void *arg)
             held_ms += POLL_MS;
             if (held_ms >= LONG_PRESS_MS) {
                 long_sent = 1;
+                ESP_LOGI(TAG, "long press");
                 lz_esp_long_press();
             }
         }
@@ -144,6 +148,7 @@ static void buttons_task(void *arg)
             ask_n = 0;
             if (ask == 0) {
                 if (s_on_any) s_on_any();
+                ESP_LOGI(TAG, "ask");
                 lz_esp_ask(1);
             }
         }

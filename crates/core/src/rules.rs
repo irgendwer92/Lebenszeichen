@@ -30,6 +30,20 @@ pub struct Entry {
     pub reported: Option<Reason>,
 }
 
+/// A request that was discarded only because another one was open when it
+/// arrived (`wire-format.md`, "Rules for requests", answers that arrive
+/// late).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    #[serde(with = "crate::hex")]
+    pub id: MessageId,
+    /// Sending time of the request.
+    pub at: u64,
+}
+
+/// Requests held at most, per contact; the oldest gives way.
+pub const MAX_HELD: usize = 4;
+
 /// History of requests in one direction between two people.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
@@ -38,6 +52,11 @@ pub struct Ledger {
     /// Time of the latest manual response, kept beyond the week because the
     /// minimum interval may be longer.
     pub last_answer: Option<u64>,
+    /// Requests discarded because another one was open, until they expire:
+    /// a manual answer from another own device that arrives after them may
+    /// show that the open one was answered before they were sent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<Held>,
 }
 
 impl Ledger {
@@ -114,8 +133,68 @@ impl Ledger {
         true
     }
 
+    /// Whether a request sent at `at` passed the rules as they stood at
+    /// that moment: a request sent before it counts as open until its manual
+    /// answer, if that came later; only answers up to `at` count for the
+    /// minimum interval.
+    pub fn allows_at(&self, rules: &Rules, at: u64) -> bool {
+        let open = self
+            .entries
+            .iter()
+            .any(|e| e.at <= at && at < expiry(e, rules) && e.answered_at.is_none_or(|t| t > at));
+        let last_answer = self
+            .entries
+            .iter()
+            .filter_map(|e| e.answered_at)
+            .chain(self.last_answer)
+            .filter(|&t| t <= at)
+            .max();
+        let interval =
+            last_answer.is_some_and(|t| at < t.saturating_add(minutes(rules.min_interval_minutes)));
+        let in_week = self
+            .entries
+            .iter()
+            .filter(|e| e.at <= at && at < e.at.saturating_add(WEEK_SECS))
+            .count();
+        !open && !interval && in_week < usize::from(rules.weekly_limit)
+    }
+
+    /// Keeps a request discarded because another one was open.
+    pub fn hold(&mut self, id: MessageId, at: u64) {
+        if self.held.iter().any(|h| h.id == id) {
+            return;
+        }
+        if self.held.len() == MAX_HELD {
+            self.held.remove(0);
+        }
+        self.held.push(Held { id, at });
+    }
+
+    /// After a manual answer: accepts the held requests that the rules
+    /// allowed when they were sent, oldest first, and returns them.
+    pub fn release(&mut self, rules: &Rules, now: u64) -> Vec<MessageId> {
+        let mut held = std::mem::take(&mut self.held);
+        held.retain(|h| now < h.at.saturating_add(minutes(rules.expiry_minutes)));
+        held.sort_by_key(|h| h.at);
+        let mut released = Vec::new();
+        for h in held {
+            if self.entries.iter().any(|e| e.id == h.id) {
+                continue;
+            }
+            if self.allows_at(rules, h.at) {
+                self.record(h.id, h.at);
+                released.push(h.id);
+            } else {
+                self.held.push(h);
+            }
+        }
+        released
+    }
+
     /// Forgets requests that neither count for the weekly limit nor are open.
     pub fn prune(&mut self, rules: &Rules, now: u64) {
+        self.held
+            .retain(|h| now < h.at.saturating_add(minutes(rules.expiry_minutes)));
         self.entries.retain(|e| {
             let in_week = now < e.at.saturating_add(WEEK_SECS);
             let open = e.answered_at.is_none() && now < expiry(e, rules);
@@ -256,5 +335,54 @@ mod tests {
         ledger.record([2; 16], T + 5);
         ledger.record([1; 16], T);
         assert_eq!(ledger.entries[0].id, [1; 16]);
+    }
+
+    #[test]
+    fn a_held_request_is_released_only_if_the_open_one_was_answered_before_it() {
+        let rules = Rules {
+            min_interval_minutes: 0,
+            ..Rules::DEFAULT
+        };
+        let mut ledger = Ledger::default();
+        ledger.record([1; 16], T);
+        assert!(!ledger.allows_at(&rules, T + 100));
+        ledger.hold([2; 16], T + 100);
+        ledger.hold([3; 16], T + 300);
+        ledger.hold([3; 16], T + 300);
+        assert_eq!(ledger.held.len(), 2);
+
+        // Answered at T + 200: after the first held one, before the second.
+        assert!(ledger.answer(&[1; 16], T + 200));
+        assert_eq!(ledger.release(&rules, T + 400), vec![[3; 16]]);
+        assert_eq!(ledger.open(&rules, T + 400).map(|e| e.id), Some([3; 16]));
+        assert_eq!(ledger.held.len(), 1);
+        // Expired held requests are forgotten.
+        ledger.prune(&rules, T + 100 + 24 * HOUR);
+        assert!(ledger.held.is_empty());
+    }
+
+    #[test]
+    fn a_held_request_still_obeys_the_interval_and_the_weekly_limit() {
+        let mut ledger = Ledger::default();
+        ledger.record([1; 16], T);
+        ledger.answer(&[1; 16], T + HOUR);
+        // Within the 6 hours after the answer.
+        assert!(!ledger.allows_at(&Rules::DEFAULT, T + 2 * HOUR));
+        assert!(ledger.allows_at(&Rules::DEFAULT, T + 7 * HOUR));
+        let one_a_week = Rules {
+            weekly_limit: 1,
+            ..Rules::DEFAULT
+        };
+        assert!(!ledger.allows_at(&one_a_week, T + 7 * HOUR));
+    }
+
+    #[test]
+    fn at_most_max_held_are_kept() {
+        let mut ledger = Ledger::default();
+        for i in 0..=super::MAX_HELD as u8 {
+            ledger.hold([i; 16], T + u64::from(i));
+        }
+        assert_eq!(ledger.held.len(), super::MAX_HELD);
+        assert_eq!(ledger.held[0].id, [1; 16]);
     }
 }

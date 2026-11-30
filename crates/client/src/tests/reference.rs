@@ -443,9 +443,10 @@ impl SatState {
             Body::HomeContactPart(part) => return self.apply_part(part, now),
             Body::HomeResponded(r) => {
                 let i = self.index_of(&r.contact).expect("checked");
+                // Requests released by it show as open from the state.
                 self.contacts[i]
                     .state
-                    .apply_responded(&r.request, &r.kind, r.at.min(now));
+                    .apply_responded(&r.request, &r.kind, r.at.min(now), now);
             }
             Body::HomeRequested(r) => {
                 let i = self.index_of(&r.contact).expect("checked");

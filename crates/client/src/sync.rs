@@ -877,6 +877,13 @@ fn receive_sync(
     let mut notices = Vec::new();
     let mut follow_ups = Vec::new();
     for event in events {
+        let released = match &event {
+            SyncEvent::Responded {
+                contact, released, ..
+            } => released_notices(device, contact, released),
+            SyncEvent::FromSatellite(event) => channel_released(device, event),
+            _ => Vec::new(),
+        };
         let notice = match event {
             SyncEvent::DeviceAdded { name, .. } => Notice::DeviceAdded { name },
             SyncEvent::DeviceRemoved { reader } => Notice::DeviceRemoved {
@@ -930,7 +937,10 @@ fn receive_sync(
             },
             SyncEvent::FromSatellite(event) => match channel_notice(t, device, event) {
                 Some(notice) => notice,
-                None => continue,
+                None => {
+                    notices.extend(released);
+                    continue;
+                }
             },
             SyncEvent::PartStored | SyncEvent::Parked => continue,
             SyncEvent::Ignored(why) => Notice::Dropped {
@@ -939,8 +949,35 @@ fn receive_sync(
             },
         };
         notices.push(notice);
+        notices.extend(released);
     }
     (notices, follow_ups)
+}
+
+/// A request accepted after all because an answer from another own device
+/// came before it (`Ledger::release`): announced like a new one.
+fn released_notices(
+    device: &Device,
+    contact: &MailboxId,
+    released: &[lz_core::wire::MessageId],
+) -> Vec<Notice> {
+    let name = device
+        .contact_by_mailbox(contact)
+        .map(|c| c.name.clone())
+        .unwrap_or_default();
+    released
+        .iter()
+        .map(|_| Notice::Request { name: name.clone() })
+        .collect()
+}
+
+fn channel_released(device: &Device, event: &ChannelEvent) -> Vec<Notice> {
+    match event {
+        ChannelEvent::Answered {
+            contact, released, ..
+        } => released_notices(device, contact, released),
+        _ => Vec::new(),
+    }
 }
 
 fn satellite_name(device: &Device, reader: &lz_core::wire::ReaderId) -> String {
@@ -961,7 +998,10 @@ fn receive_channel(
     match device.receive_channel(mailbox, data, now) {
         Ok(events) => events
             .into_iter()
-            .filter_map(|event| channel_notice(t, device, event))
+            .flat_map(|event| {
+                let released = channel_released(device, &event);
+                channel_notice(t, device, event).into_iter().chain(released)
+            })
             .collect(),
         Err(error) => vec![Notice::Dropped {
             name: None,

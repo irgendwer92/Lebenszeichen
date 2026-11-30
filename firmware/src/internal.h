@@ -81,6 +81,13 @@ void lz_ledger_insert(lz_ledger *l, const lz_entry *e);
 void lz_ledger_remove(lz_ledger *l, int index);
 int lz_ledger_answer(lz_ledger *l, const uint8_t id[16], uint64_t at);
 void lz_ledger_prune(lz_ledger *l, const lz_rules *rules, uint64_t now);
+/* Whether a request sent at `at` passed the rules as they stood then. */
+int lz_ledger_allows_at(const lz_ledger *l, const lz_rules *rules, uint64_t at);
+/* Keeps a request discarded because another one was open. */
+void lz_ledger_hold(lz_ledger *l, const uint8_t id[16], uint64_t at);
+/* After a manual answer: records the held requests the rules allowed when
+ * they were sent; returns how many. */
+int lz_ledger_release(lz_ledger *l, const lz_rules *rules, uint64_t now);
 
 /* Replay protection with a floor: returns 1 if the message counts as seen
  * (remembered, or sent at or before the newest identifier forgotten for

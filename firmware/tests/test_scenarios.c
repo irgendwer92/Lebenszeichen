@@ -362,6 +362,57 @@ static void an_answer_elsewhere_turns_the_light_off(void)
     CHECK(!is_open(s, 0));
 }
 
+static void responded_note(scen *s, const uint8_t request[16], uint64_t at)
+{
+    lz_message m = msg(LZ_T_HOME_RESPONDED);
+    memcpy(m.u.responded.contact, s->c[0].own_mailbox, 32);
+    memcpy(m.u.responded.request, request, 16);
+    m.u.responded.kind = LZ_KIND_MANUAL;
+    m.u.responded.at = at;
+    phone_sends(s, &m);
+}
+
+static void a_request_held_behind_one_answered_elsewhere(void)
+{
+    /* Found on the ESP32-C6 (2026-11-30), there on the phone's side: the
+     * contact's second request arrives before the note that a full device
+     * answered the first one, which was before the second was sent. */
+    scen *s = &S;
+    lz_message r1, r2, r3;
+    const lz_ledger *in;
+    uint64_t answered;
+    int open;
+    scen_init(s, 1, NULL);
+    in = &s->ctx.contacts[0].incoming;
+    r1 = request_from(s, 0);
+    answered = s->w.now + 60;
+    scen_advance(s, 7 * 3600);
+    r2 = request_from(s, 0);
+    CHECK_EQ(in->nheld, 1);
+    open = lz_ledger_open(in, &s->ctx.contacts[0].own_rules, s->w.now);
+    CHECK(open >= 0 && memcmp(in->e[open].id, r1.id, 16) == 0);
+    /* Held requests survive a restart. */
+    scen_restart(s);
+    in = &s->ctx.contacts[0].incoming;
+    CHECK_EQ(in->nheld, 1);
+    responded_note(s, r1.id, answered);
+    CHECK_EQ(in->nheld, 0);
+    open = lz_ledger_open(in, &s->ctx.contacts[0].own_rules, s->w.now);
+    CHECK(open >= 0 && memcmp(in->e[open].id, r2.id, 16) == 0);
+    CHECK(is_open(s, 0));
+    CHECK_EQ(s->fr.led, LZ_LED_REQUEST);
+
+    /* Answered only after the next one was sent: that one stays out. */
+    scen_advance(s, 60);
+    r3 = request_from(s, 0);
+    CHECK_EQ(in->nheld, 1);
+    scen_advance(s, 60);
+    responded_note(s, r2.id, s->w.now);
+    CHECK_EQ(in->nheld, 1);
+    CHECK(!is_open(s, 0));
+    CHECK(lz_ledger_find(in, r3.id) < 0);
+}
+
 static void requests_made_elsewhere_reach_the_satellite(void)
 {
     scen *s = &S;
@@ -1158,6 +1209,7 @@ void suite_scenarios(void)
     adding_takes_own_tokens();
     a_press_answers_every_open_request();
     an_answer_elsewhere_turns_the_light_off();
+    a_request_held_behind_one_answered_elsewhere();
     requests_made_elsewhere_reach_the_satellite();
     asking_obeys_the_rules_of_the_contact();
     reported_answers_after_the_waiting_time_only_where_allowed_once();

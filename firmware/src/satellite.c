@@ -401,7 +401,12 @@ static int accept_request(lz_contact *c, const uint8_t id[16], uint64_t at, uint
         return !e.answered && open;
     }
     lz_ledger_prune(&c->incoming, rules, now);
-    if (lz_ledger_next_allowed(&c->incoming, rules, now) > now) return 0;
+    if (lz_ledger_next_allowed(&c->incoming, rules, now) > now) {
+        /* The open one may have been answered on a full device before
+         * this one was sent; see LZ_T_HOME_RESPONDED. */
+        if (lz_ledger_open(&c->incoming, rules, now) >= 0) lz_ledger_hold(&c->incoming, id, at);
+        return 0;
+    }
     if (lz_sat_add(at, (uint64_t)rules->expiry_minutes * 60u) <= now) return 0;
     lz_ledger_record(&c->incoming, id, at);
     return 1;
@@ -659,7 +664,11 @@ static void apply_down(lz_ctx *ctx, const lz_message *m, const uint8_t *plain)
         const uint8_t *req = m->u.responded.request;
         if (lz_ledger_find(&c->incoming, req) < 0) lz_ledger_record(&c->incoming, req, at);
         if (m->u.responded.kind == LZ_KIND_MANUAL) {
-            lz_ledger_answer(&c->incoming, req, at);
+            /* Requests discarded behind this one and sent after the answer
+             * are accepted after all; they show as open from the ledger. */
+            if (lz_ledger_answer(&c->incoming, req, at)) {
+                lz_ledger_release(&c->incoming, &c->own_rules, ctx->now);
+            }
         } else {
             int i;
             for (i = 0; i < c->incoming.n; i++) {

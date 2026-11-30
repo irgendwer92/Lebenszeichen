@@ -274,6 +274,9 @@ pub enum ChannelEvent {
         request: MessageId,
         kind: ResponseKind,
         at: u64,
+        /// Requests accepted after all because this answer came before
+        /// them; they are open now.
+        released: Vec<MessageId>,
     },
     /// The satellite asked this contact, as `requested`.
     Asked {
@@ -755,13 +758,14 @@ impl Device {
                         // The satellite's clock is not trusted beyond the
                         // own one.
                         let at = r.at.min(now);
-                        state.apply_responded(&r.request, &r.kind, at);
+                        let released = state.apply_responded(&r.request, &r.kind, at, now);
                         ChannelEvent::Answered {
                             satellite,
                             contact,
                             request: r.request,
                             kind: r.kind,
                             at,
+                            released,
                         }
                     }
                     Body::SatAsked(r) => {

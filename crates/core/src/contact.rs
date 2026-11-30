@@ -467,13 +467,24 @@ impl ContactState {
     /// If the request has not arrived here yet, it is recorded with the time
     /// of the response, so that it is not shown as open when it arrives; see
     /// [`Self::receive`].
-    pub fn apply_responded(&mut self, request: &MessageId, kind: &ResponseKind, at: u64) {
+    ///
+    /// Returns the requests accepted after all: ones discarded here because
+    /// this request was open, sent after it was answered.
+    pub fn apply_responded(
+        &mut self,
+        request: &MessageId,
+        kind: &ResponseKind,
+        at: u64,
+        now: u64,
+    ) -> Vec<MessageId> {
         if !self.incoming.entries.iter().any(|e| &e.id == request) {
             self.incoming.record(*request, at);
         }
         match kind {
             ResponseKind::Manual => {
-                self.incoming.answer(request, at);
+                if self.incoming.answer(request, at) {
+                    return self.incoming.release(&self.own_rules, now);
+                }
             }
             ResponseKind::Reported(reason) => {
                 if let Some(entry) = self
@@ -486,6 +497,7 @@ impl ContactState {
                 }
             }
         }
+        Vec::new()
     }
 
     /// Handles an envelope that is not in the ordinary form for this contact.
@@ -554,6 +566,11 @@ impl ContactState {
         }
         self.incoming.prune(&rules, now);
         if self.incoming.next_allowed(&rules, now) > now {
+            if self.incoming.open(&rules, now).is_some() {
+                // The open one may have been answered on another own
+                // device before this one was sent; see `apply_responded`.
+                self.incoming.hold(id, at);
+            }
             return Event::Ignored(Ignored::RuleViolation);
         }
         if at.saturating_add(u64::from(rules.expiry_minutes) * 60) <= now {

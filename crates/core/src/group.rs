@@ -42,6 +42,9 @@ pub enum SyncEvent {
         request: MessageId,
         kind: ResponseKind,
         at: u64,
+        /// Requests accepted after all because this answer came before
+        /// them; they are open now.
+        released: Vec<MessageId>,
     },
     /// Another device changed the own rules for this contact.
     RulesSet { contact: MailboxId, rules: Rules },
@@ -345,12 +348,13 @@ impl Device {
                 }
             }
             Body::Responded(r) => {
-                state.apply_responded(&r.request, &r.kind, r.at);
+                let released = state.apply_responded(&r.request, &r.kind, r.at, now);
                 SyncEvent::Responded {
                     contact,
                     request: r.request,
                     kind: r.kind,
                     at: r.at,
+                    released,
                 }
             }
             Body::RulesSet(set) => {
@@ -872,6 +876,60 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_request_held_behind_one_answered_elsewhere_is_accepted_after_all() {
+        // B was offline: it gets the contact's second request before A's
+        // note that A answered the first one, which was before the second
+        // was sent.
+        let (mut a, mut b, mut peer) = two_devices();
+        let (first, request) = peer.request(T + HOUR, &mut OsRng).unwrap();
+        for device in [&mut a, &mut b] {
+            state(device, &ANNA).receive(&request, T + HOUR).unwrap();
+        }
+        let answered = T + 2 * HOUR;
+        let response = state(&mut a, &ANNA)
+            .respond(&first, answered, &mut OsRng)
+            .unwrap();
+        a.sync_responded(
+            &ANNA,
+            first,
+            ResponseKind::Manual,
+            answered,
+            answered,
+            &mut OsRng,
+        )
+        .unwrap();
+        peer.receive(&response, answered).unwrap();
+        let (second, request) = peer.request(T + 9 * HOUR, &mut OsRng).unwrap();
+        state(&mut a, &ANNA)
+            .receive(&request, T + 9 * HOUR)
+            .unwrap();
+
+        let now = T + 10 * HOUR;
+        assert_eq!(
+            state(&mut b, &ANNA).receive(&request, now).unwrap(),
+            Event::Ignored(Ignored::RuleViolation)
+        );
+        assert_eq!(state(&mut b, &ANNA).open_request(now), Some(first));
+        assert_eq!(
+            deliver(&mut a, &mut b, now),
+            [SyncEvent::Responded {
+                contact: ANNA,
+                request: first,
+                kind: ResponseKind::Manual,
+                at: answered,
+                released: vec![second],
+            }]
+        );
+        let b_state = state(&mut b, &ANNA);
+        assert_eq!(b_state.open_request(now), Some(second));
+        assert_eq!(
+            b_state.incoming,
+            state(&mut a, &ANNA).incoming,
+            "both devices count the same"
+        );
+    }
+
+    #[test]
     fn responded_closes_the_request_and_starts_the_interval() {
         let (mut a, mut b, mut peer) = two_devices();
         let (id, request) = peer.request(T + HOUR, &mut OsRng).unwrap();
@@ -905,6 +963,7 @@ pub(crate) mod tests {
                 request: id,
                 kind: ResponseKind::Manual,
                 at,
+                released: vec![],
             }]
         );
         let b_state = state(&mut b, &ANNA);

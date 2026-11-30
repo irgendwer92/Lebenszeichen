@@ -73,10 +73,17 @@ typedef struct {
 } lz_entry;
 
 typedef struct {
+    uint8_t id[16];
+    uint64_t at;
+} lz_held;
+
+typedef struct {
     lz_entry e[LZ_MAX_REQUESTS];
     uint8_t n;
     uint8_t has_last_answer;
     uint64_t last_answer;
+    lz_held held[LZ_MAX_HELD]; /* discarded behind an open request */
+    uint8_t nheld;
 } lz_ledger;
 
 typedef struct {
