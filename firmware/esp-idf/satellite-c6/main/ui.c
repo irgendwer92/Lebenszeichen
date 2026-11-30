@@ -347,3 +347,99 @@ void ui_hooks(lz_esp_hooks *h)
     h->tick = h_tick;
     h->erased = h_erased;
 }
+
+/* ---- setup over BLE ---- */
+
+static int s_ble_installed;
+static char s_ble_name[24];
+
+static void ble_screen(const char *big, const char *l1, const char *l2, const char *l3)
+{
+    disp_on(1);
+    disp_clear();
+    disp_text_center(&font_large, 0, big, SIZE_MAX);
+    disp_hline(0, 16, DISP_W);
+    if (l1) disp_text_center(&font_small, 22, l1, SIZE_MAX);
+    if (l2) disp_text_center(&font_small, 34, l2, SIZE_MAX);
+    if (l3) disp_text_center(&font_small, 46, l3, SIZE_MAX);
+    flush();
+}
+
+static void b_advertising(void *user, const char *name)
+{
+    (void)user;
+    snprintf(s_ble_name, sizeof(s_ble_name), "%s", name);
+    ble_screen(s_ble_installed ? "New WiFi" : "Setup", s_ble_name,
+               s_ble_installed ? "App: device settings" : "App: Add satellite",
+               s_ble_installed ? "\xE2\x86\x92 change WiFi" : "or lz over USB");
+    board_light(LIGHT_SETUP);
+}
+
+static void b_connected(void *user)
+{
+    (void)user;
+    ble_screen(s_ble_installed ? "New WiFi" : "Setup", "Phone connected", s_ble_name, NULL);
+}
+
+static void b_code(void *user, const char *code)
+{
+    (void)user;
+    disp_on(1);
+    disp_clear();
+    disp_text_center(&font_small, 0, "Same code on phone?", SIZE_MAX);
+    {
+        /* The code big: the large font twice over, by drawing each digit. */
+        int w = disp_text_width(&font_large, code, SIZE_MAX);
+        disp_text(&font_large, (DISP_W - w) / 2, 18, code, SIZE_MAX, DISP_W);
+    }
+    disp_text_center(&font_small, 42, "Then press the button", SIZE_MAX);
+    disp_text_center(&font_small, 53, "and confirm on phone", SIZE_MAX);
+    flush();
+}
+
+static void b_progress(void *user, int what, int detail)
+{
+    char line[32];
+    (void)user;
+    switch (what) {
+    case LZ_ESP_BLE_PRESSED:
+        ble_screen("\xE2\x9C\x93 Pressed", "Now confirm", "on the phone", NULL);
+        break;
+    case LZ_ESP_BLE_CONFIRMED:
+        ble_screen("\xE2\x9C\x93 Phone", "confirmed", NULL, NULL);
+        break;
+    case LZ_ESP_BLE_RECEIVING:
+        snprintf(line, sizeof(line), "%d %%", detail);
+        ble_screen("Receiving", line, NULL, NULL);
+        break;
+    case LZ_ESP_BLE_STORED:
+        ble_screen("Stored", "Connecting WiFi...", NULL, NULL);
+        break;
+    case LZ_ESP_BLE_WIFI:
+        ble_screen("\xE2\x9C\x93 WiFi", "Reaching the relay...", NULL, NULL);
+        break;
+    case LZ_ESP_BLE_DONE:
+        ble_screen("\xE2\x9C\x93 Set up", "Restarting...", NULL, NULL);
+        board_light(LIGHT_FLASH);
+        break;
+    case LZ_ESP_BLE_FAILED:
+        ble_screen("Failed", detail == 0x82   ? "WiFi did not connect"
+                             : detail == 0x83 ? "Relay not reached"
+                                              : "Setup refused",
+                   s_ble_installed ? "Restarting" : "Starting over", NULL);
+        board_light(LIGHT_WARNING);
+        break;
+    default:
+        break;
+    }
+}
+
+void ui_ble(lz_esp_ble_ui *u, int installed)
+{
+    s_ble_installed = installed;
+    memset(u, 0, sizeof(*u));
+    u->advertising = b_advertising;
+    u->connected = b_connected;
+    u->code = b_code;
+    u->progress = b_progress;
+}

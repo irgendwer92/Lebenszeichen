@@ -9,6 +9,7 @@
 void ui_message(const char *big, const char *small);
 void ui_setup(size_t bytes, int refused);
 void ui_hooks(lz_esp_hooks *h);
+void ui_ble(lz_esp_ble_ui *u, int installed);
 /* From the button task: switch the display on. */
 void ui_wake(void);
 

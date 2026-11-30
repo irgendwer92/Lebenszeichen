@@ -105,6 +105,7 @@ int board_answer_held(void)
 }
 
 static void (*s_on_any)(void);
+volatile int board_setup_mode;
 
 static void buttons_task(void *arg)
 {
@@ -129,7 +130,8 @@ static void buttons_task(void *arg)
             } else if (ans == 1) {
                 if (armed && !long_sent) {
                     ESP_LOGI(TAG, "press");
-                    lz_esp_press();
+                    if (board_setup_mode) lz_esp_ble_press();
+                    else lz_esp_press();
                 }
                 armed = 1;
             }
@@ -139,7 +141,7 @@ static void buttons_task(void *arg)
             if (held_ms >= LONG_PRESS_MS) {
                 long_sent = 1;
                 ESP_LOGI(TAG, "long press");
-                lz_esp_long_press();
+                if (!board_setup_mode) lz_esp_long_press();
             }
         }
         ask_n = k == ask ? 0 : ask_n + 1;
@@ -149,7 +151,7 @@ static void buttons_task(void *arg)
             if (ask == 0) {
                 if (s_on_any) s_on_any();
                 ESP_LOGI(TAG, "ask");
-                lz_esp_ask(1);
+                if (!board_setup_mode) lz_esp_ask(1);
             }
         }
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));

@@ -7,12 +7,12 @@ idf_component_register(
   SRCS
     ${core}/crypto.c ${core}/sha256.c ${core}/wire.c ${core}/relay.c
     ${core}/ledger.c ${core}/satellite.c ${core}/io.c ${core}/store.c ${core}/ble.c
-    lz_esp.c lz_esp_net.c lz_esp_setup.c
+    lz_esp.c lz_esp_net.c lz_esp_setup.c lz_esp_ble.c
   INCLUDE_DIRS include ../../include
   PRIV_INCLUDE_DIRS ${core}
   REQUIRES esp_event
   PRIV_REQUIRES esp_wifi esp_netif nvs_flash esp_http_client esp-tls mbedtls
-                esp_timer esp_driver_usb_serial_jtag bootloader_support)
+                esp_timer esp_driver_usb_serial_jtag bootloader_support bt)
 
 # libsodium for crypto_box/crypto_secretbox, mbedTLS (PSA) for SHA-256.
 target_compile_definitions(${COMPONENT_LIB} PUBLIC LZ_CRYPTO_LIBSODIUM LZ_SHA256_MBEDTLS)

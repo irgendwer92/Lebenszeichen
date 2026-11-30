@@ -30,6 +30,7 @@ static lz_ctx s_ctx;
 static uint8_t *s_blob;
 static QueueHandle_t s_q;
 static lz_esp_hooks s_hooks;
+static void (*s_observer)(const lz_esp_status *st);
 static uint8_t s_erased;
 
 /* ---- platform ---- */
@@ -127,6 +128,35 @@ static esp_err_t load(void)
     int r = lz_load(&s_ctx, s_blob, len);
     lz_wipe(s_blob, len);
     return r == LZ_OK ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+void lz_esp_observe_status(void (*fn)(const lz_esp_status *st))
+{
+    s_observer = fn;
+}
+
+esp_err_t lz_esp_stored_reader(uint8_t reader[16])
+{
+    esp_err_t err;
+    if (s_q) {
+        memcpy(reader, s_ctx.reader, 16);
+        return ESP_OK;
+    }
+    err = load();
+    if (err == ESP_OK) memcpy(reader, s_ctx.reader, 16);
+    return err;
+}
+
+esp_err_t lz_esp_set_wifi(const uint8_t *name, size_t name_len, const uint8_t *password,
+                          size_t password_len)
+{
+    if (s_q) return ESP_ERR_INVALID_STATE;
+    esp_err_t err = load();
+    if (err != ESP_OK) return err;
+    if (lz_set_wifi(&s_ctx, name, name_len, password, password_len) != LZ_OK) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return persist();
 }
 
 /* ---- the queue ---- */
@@ -231,13 +261,13 @@ static void handle(const lz_esp_msg *m)
     case M_PRESS: r = lz_press(&s_ctx); break;
     case M_LONG_PRESS: r = lz_long_press(&s_ctx); break;
     case M_ASK: r = lz_ask(&s_ctx, m->button); break;
-    case M_STATUS:
-        if (s_hooks.status) {
-            lz_esp_status st;
-            lz_net_status(&st);
-            s_hooks.status(s_hooks.user, &st);
-        }
+    case M_STATUS: {
+        lz_esp_status st;
+        lz_net_status(&st);
+        if (s_hooks.status) s_hooks.status(s_hooks.user, &st);
+        if (s_observer) s_observer(&st);
         break;
+    }
     default: break;
     }
     if (r != LZ_OK) ESP_LOGD(TAG, "input %u: %d", m->type, r);

@@ -31,7 +31,7 @@ static const char *TAG = "lz-net";
 
 /* ---- status ---- */
 
-static volatile uint8_t s_wifi_up, s_time_set, s_nrelays;
+static volatile uint8_t s_wifi_up, s_time_set, s_nrelays, s_wifi_reason;
 
 static void post_status(void)
 {
@@ -345,10 +345,12 @@ static void retry_cb(void *arg)
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
-    (void)data;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        const wifi_event_sta_disconnected_t *d = data;
+        if (d) s_wifi_reason = d->reason;
+        post_status();
         if (s_wifi_up) {
             s_wifi_up = 0;
             lz_esp_msg m = {0};
@@ -361,6 +363,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         s_retry_s = 1;
         s_wifi_up = 1;
+        s_wifi_reason = 0;
         lz_esp_msg m = {0};
         m.type = M_ONLINE;
         lz_esp_post(&m, 100);
@@ -381,6 +384,7 @@ void lz_net_status(lz_esp_status *st)
     st->wifi = s_wifi_up;
     st->time = s_time_set;
     st->relays = s_nrelays;
+    st->wifi_reason = s_wifi_reason;
     for (uint8_t r = 0; r < LZ_MAX_RELAYS; r++)
         if (s_ws[r] && s_ws[r]->up) st->connected++;
 }

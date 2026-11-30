@@ -33,19 +33,23 @@ static void halt(const char *big, const char *small)
     for (;;) vTaskDelay(portMAX_DELAY);
 }
 
-static void reset_countdown(void)
+/* The answer button held at power-on: released within 2 seconds, nothing;
+ * between 2 and 10 seconds, setup mode (returns 1); held for 10 seconds,
+ * everything is erased (factory reset). */
+static int power_on_hold(void)
 {
-    for (int left = RESET_HOLD_S; left > 0; left--) {
-        char line[32];
-        snprintf(line, sizeof(line), "Keep holding: %d s", left);
-        ui_message("Reset?", line);
-        board_light(LIGHT_WARNING);
-        for (int i = 0; i < 10; i++) {
-            vTaskDelay(pdMS_TO_TICKS(100));
-            if (!board_answer_held()) {
-                board_light(LIGHT_OFF);
-                return;
-            }
+    int tenths;
+    for (tenths = 0; tenths < 10 * RESET_HOLD_S; tenths++) {
+        if (tenths % 10 == 0 && tenths >= 20) {
+            char line[32];
+            snprintf(line, sizeof(line), "Hold %d s: reset", RESET_HOLD_S - tenths / 10);
+            ui_message("Release: setup", line);
+            board_light(tenths / 10 % 2 ? LIGHT_SETUP : LIGHT_WARNING);
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+        if (!board_answer_held()) {
+            board_light(LIGHT_OFF);
+            return tenths >= 20;
         }
     }
     if (lz_esp_erase() != ESP_OK) halt("Reset failed", "Erase NVS by flashing");
@@ -55,12 +59,19 @@ static void reset_countdown(void)
     while (board_answer_held()) vTaskDelay(pdMS_TO_TICKS(100));
     vTaskDelay(pdMS_TO_TICKS(1000));
     esp_restart();
+    return 0;
 }
 
-static void setup_progress(void *user, size_t bytes, int refused)
+/* Setup over USB serial stays for development, next to BLE. */
+static void serial_task(void *arg)
 {
-    (void)user;
-    ui_setup(bytes, refused);
+    (void)arg;
+    if (lz_esp_setup_serial(NULL, NULL) == LZ_OK) {
+        ui_message("\xE2\x9C\x93 Set up", "over USB, restarting");
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        esp_restart();
+    }
+    vTaskDelete(NULL);
 }
 
 void app_main(void)
@@ -80,20 +91,26 @@ void app_main(void)
     if (disp_init(CONFIG_SAT_PIN_SDA, CONFIG_SAT_PIN_SCL, CONFIG_SAT_OLED_ADDR) != ESP_OK)
         ESP_LOGW(TAG, "no OLED at 0x%02x", CONFIG_SAT_OLED_ADDR);
 
-    if (board_answer_held()) reset_countdown();
-
-    if (!lz_esp_has_state()) {
-        ui_setup(0, 0);
-        int r = lz_esp_setup_serial(setup_progress, NULL);
-        if (r != LZ_OK) halt("Setup failed", "USB serial");
-        ui_message("\xE2\x9C\x93 Set up", "Connecting...");
-    } else {
-        ui_message("Lebenszeichen", "Connecting...");
-    }
-    board_light(LIGHT_OFF);
-
+    int setup = board_answer_held() ? power_on_hold() : 0;
+    int installed = lz_esp_has_state();
     lz_esp_hooks hooks;
     ui_hooks(&hooks);
+
+    if (!installed || setup) {
+        /* Setup mode: over BLE from the app; a new satellite also takes a
+         * setup over USB serial (development). */
+        lz_esp_ble_ui bu;
+        ui_ble(&bu, installed);
+        board_setup_mode = 1;
+        err = lz_esp_ble_setup(installed, &hooks, &bu);
+        if (err != ESP_OK) halt("Bluetooth failed", esp_err_to_name(err));
+        if (!installed) xTaskCreate(serial_task, "lz-serial", 8192, NULL, 4, NULL);
+        board_buttons_start(ui_wake);
+        return;
+    }
+    ui_message("Lebenszeichen", "Connecting...");
+    board_light(LIGHT_OFF);
+
     err = lz_esp_start(&hooks);
     if (err == ESP_ERR_INVALID_STATE)
         halt("State damaged", "Hold button 10 s at power-on");
