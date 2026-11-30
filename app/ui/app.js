@@ -1357,6 +1357,8 @@ const BLE_TIMEOUT_MS = 120000;
 /// `ble::reason` in the core.
 const BLE_CANCELLED = 1;
 const BLE_TIMEOUT = 3;
+/// The texts of the status steps (`ble::step`) the satellite reaches.
+const BLE_STEPS = { 1: "ui-ble-step-1", 2: "ui-ble-step-2", 3: "ui-ble-step-3" };
 
 let bleSession = null;
 
@@ -1487,7 +1489,7 @@ async function bleRun(heading, what, device) {
     if (session.pressed) lines.push(t("ui-ble-pressed"));
     else if (session.confirmed) lines.push(t("ui-ble-wait-press"));
     if (session.sent) lines.push(t("ui-ble-sent"));
-    for (const step of session.steps) lines.push(t(`ui-ble-step-${step}`));
+    for (const step of session.steps) lines.push(t(BLE_STEPS[step]));
     if (session.sent) lines.push(t("ui-ble-waiting"));
     const buttons = [];
     if (!session.confirmed) {
@@ -1525,12 +1527,12 @@ async function bleRun(heading, what, device) {
     if (step.code) session.code = step.code;
     if (step.pressed) session.pressed = true;
     if (step.sent) session.sent = true;
-    if (step.step && step.step < 0x80) session.steps.push(step.step);
+    if (BLE_STEPS[step.step]) session.steps.push(step.step);
     if (step.done) {
       await plugin("ble_close").catch(() => {});
       bleSession = null;
       bleScreen(heading, [
-        ...session.steps.map((n) => t(`ui-ble-step-${n}`)),
+        ...session.steps.map((n) => t(BLE_STEPS[n])),
         what.installed ? t("ui-ble-done-wifi") : t("ui-ble-done-new", { name: what.name }),
       ], bleButton(t("ui-close"), bleClosePanel));
       await showDevices();
