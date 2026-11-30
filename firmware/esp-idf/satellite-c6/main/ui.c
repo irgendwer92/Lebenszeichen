@@ -381,20 +381,29 @@ static void b_connected(void *user)
     ble_screen(s_ble_installed ? "New WiFi" : "Setup", "Phone connected", s_ble_name, NULL);
 }
 
-static void b_code(void *user, const char *code)
+static char s_ble_code[8];
+
+/* The code stays on screen until the button is pressed: the press is the
+ * satellite's confirmation of it. */
+static void code_screen(const char *l1, const char *l2)
 {
-    (void)user;
     disp_on(1);
     disp_clear();
     disp_text_center(&font_small, 0, "Same code on phone?", SIZE_MAX);
     {
-        /* The code big: the large font twice over, by drawing each digit. */
-        int w = disp_text_width(&font_large, code, SIZE_MAX);
-        disp_text(&font_large, (DISP_W - w) / 2, 18, code, SIZE_MAX, DISP_W);
+        int w = disp_text_width(&font_large, s_ble_code, SIZE_MAX);
+        disp_text(&font_large, (DISP_W - w) / 2, 18, s_ble_code, SIZE_MAX, DISP_W);
     }
-    disp_text_center(&font_small, 42, "Then press the button", SIZE_MAX);
-    disp_text_center(&font_small, 53, "and confirm on phone", SIZE_MAX);
+    disp_text_center(&font_small, 42, l1, SIZE_MAX);
+    disp_text_center(&font_small, 53, l2, SIZE_MAX);
     flush();
+}
+
+static void b_code(void *user, const char *code)
+{
+    (void)user;
+    snprintf(s_ble_code, sizeof(s_ble_code), "%s", code);
+    code_screen("Then press the button", "and confirm on phone");
 }
 
 static void b_progress(void *user, int what, int detail)
@@ -403,10 +412,11 @@ static void b_progress(void *user, int what, int detail)
     (void)user;
     switch (what) {
     case LZ_ESP_BLE_PRESSED:
-        ble_screen("\xE2\x9C\x93 Pressed", "Now confirm", "on the phone", NULL);
-        break;
     case LZ_ESP_BLE_CONFIRMED:
-        ble_screen("\xE2\x9C\x93 Phone", "confirmed", NULL, NULL);
+        /* detail: the other side has confirmed too */
+        if (detail) ble_screen("\xE2\x9C\x93 Both", "confirmed", "Waiting for", "the phone");
+        else if (what == LZ_ESP_BLE_PRESSED) ble_screen("\xE2\x9C\x93 Pressed", "Now confirm", "on the phone", NULL);
+        else code_screen("\xE2\x9C\x93 Phone confirmed", "Same? Press the button");
         break;
     case LZ_ESP_BLE_RECEIVING:
         snprintf(line, sizeof(line), "%d %%", detail);

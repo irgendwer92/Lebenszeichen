@@ -48,7 +48,7 @@ typedef struct {
 } qmsg;
 
 static QueueHandle_t s_q;
-static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static volatile uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_tx_handle;
 static uint8_t s_own_addr_type;
 static char s_name[24];
@@ -194,6 +194,7 @@ static void send_out(void)
             struct os_mbuf *om = ble_hs_mbuf_from_flat(frag, (uint16_t)(n + 1));
             if (om && ble_gatts_notify_custom(s_conn, s_tx_handle, om) == 0) break;
             vTaskDelay(pdMS_TO_TICKS(20));
+            if (tries == 19) ESP_LOGW(TAG, "could not send to the phone");
         }
         off += n;
     }
@@ -233,6 +234,15 @@ static void end_session(void)
     if (s_phase != P_RUNNING && s_phase != P_DONE) s_phase = P_IDLE;
 }
 
+/* The phone leaves once it has the last status; until then it may still be
+ * on its way (WiFi takes radio time from Bluetooth). */
+static void wait_for_phone_to_leave(int max_ms)
+{
+    for (int t = 0; t < max_ms && s_conn != BLE_HS_CONN_HANDLE_NONE; t += 100) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
 static void fail_and_restart(uint8_t step, int8_t detail)
 {
     ESP_LOGW(TAG, "setup failed at step 0x%02x (%d)", step, detail);
@@ -240,6 +250,7 @@ static void fail_and_restart(uint8_t step, int8_t detail)
     progress(LZ_ESP_BLE_FAILED, step);
     s_phase = P_DONE;
     vTaskDelay(pdMS_TO_TICKS(3000));
+    wait_for_phone_to_leave(10000);
     /* A new satellite that did not come up starts over; the phone removes
      * its registration. An installed one keeps its state (the WiFi stays
      * as given; setup mode again to correct it). */
@@ -278,6 +289,7 @@ static void on_status(const lz_esp_status *st)
         progress(LZ_ESP_BLE_DONE, 0);
         s_phase = P_DONE;
         vTaskDelay(pdMS_TO_TICKS(1500));
+        wait_for_phone_to_leave(10000);
         ESP_LOGI(TAG, "set up; restarting without Bluetooth");
         esp_restart();
     }
@@ -319,7 +331,7 @@ static void on_message(const uint8_t *msg, size_t len)
         if (s_ui.code) s_ui.code(s_ui.user, s_ble.code);
         break;
     case LZ_BLE_EV_CONFIRMED:
-        progress(LZ_ESP_BLE_CONFIRMED, 0);
+        progress(LZ_ESP_BLE_CONFIRMED, s_ble.pressed);
         break;
     case LZ_BLE_EV_PART:
         progress(LZ_ESP_BLE_RECEIVING, (int)s_ble.next_part * 100 / (s_ble.part_count ? s_ble.part_count : 1));
@@ -400,7 +412,7 @@ static void session_task(void *arg)
                 if (s_phase == P_LINKED && !s_ble.pressed && lz_ble_press(&s_ble) == LZ_OK) {
                     send_out();
                     touch();
-                    progress(LZ_ESP_BLE_PRESSED, 0);
+                    progress(LZ_ESP_BLE_PRESSED, s_ble.confirmed);
                 }
                 break;
             case Q_STATUS:

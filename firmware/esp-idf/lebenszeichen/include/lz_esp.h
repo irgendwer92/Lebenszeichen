@@ -90,8 +90,8 @@ typedef struct {
 } lz_esp_ble_ui;
 
 enum {
-    LZ_ESP_BLE_PRESSED = 1,  /* the press is sent; waiting for the phone */
-    LZ_ESP_BLE_CONFIRMED,    /* the phone confirmed */
+    LZ_ESP_BLE_PRESSED = 1,  /* the press is sent; detail: the phone confirmed too */
+    LZ_ESP_BLE_CONFIRMED,    /* the phone confirmed; detail: the button was pressed too */
     LZ_ESP_BLE_RECEIVING,    /* parts of the setup arrive */
     LZ_ESP_BLE_STORED,
     LZ_ESP_BLE_WIFI,         /* WiFi connected */
