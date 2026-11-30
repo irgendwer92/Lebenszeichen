@@ -828,6 +828,9 @@ open until the ESP32-C6 passes them.
 - [ ] Rules changed on the phone reach the satellite; a request beyond the
       weekly limit is discarded by phone and satellite alike.
       (model: `rules_changed_on_the_phone_reach_the_satellite`)
+      ESP32-C6, 2026-11-30: an expiry of 3 minutes set with `lz rules`
+      reached the satellite; the request disappeared from it after about
+      3 minutes. The weekly limit is still to be seen.
 - [ ] A contact paired on the phone appears on the satellite; a contact
       ended disappears from it.
       (model: `a_contact_paired_later_reaches_the_satellite`)
@@ -858,6 +861,10 @@ open until the ESP32-C6 passes them.
 - [ ] Settings changed on one full device reach the satellite and the
       other full devices.
       (model: `settings_propagate_between_full_devices_and_down`)
+      ESP32-C6, 2026-11-30: a preset changed with `lz satellite settings`
+      ("out", 30 min) showed as "out until 16:44" after a long press; the
+      waiting time and ask button settings had arrived the same way. Other
+      full devices are still to be seen (the test person has only `lz`).
 - [ ] A restart during the waiting time: the reported answer still goes out
       once, at the right time.
       (model: `a_restart_during_the_waiting_time_still_reports_once`)
