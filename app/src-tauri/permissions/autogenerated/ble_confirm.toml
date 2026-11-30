@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ble-confirm"
+description = "Enables the ble_confirm command without any pre-configured scope."
+commands.allow = ["ble_confirm"]
+
+[[permission]]
+identifier = "deny-ble-confirm"
+description = "Denies the ble_confirm command without any pre-configured scope."
+commands.deny = ["ble_confirm"]

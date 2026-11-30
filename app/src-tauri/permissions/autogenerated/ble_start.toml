@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ble-start"
+description = "Enables the ble_start command without any pre-configured scope."
+commands.allow = ["ble_start"]
+
+[[permission]]
+identifier = "deny-ble-start"
+description = "Denies the ble_start command without any pre-configured scope."
+commands.deny = ["ble_start"]

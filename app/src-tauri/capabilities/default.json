@@ -44,6 +44,11 @@
     "allow-set-battery-reason",
     "allow-texts",
     "allow-set-language",
+    "allow-ble-begin",
+    "allow-ble-start",
+    "allow-ble-data",
+    "allow-ble-confirm",
+    "allow-ble-cancel",
     "allow-autostart",
     "allow-set-autostart"
   ]
