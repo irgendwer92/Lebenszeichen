@@ -422,7 +422,7 @@ At most 282 bytes, at most 2 parts of `satellite_part`, and in the handover (`sa
 
 #### Satellite setup
 
-What a full device hands the satellite at setup, over BLE (later) or over USB serial from `lz satellite add` (development). It holds keys and is never sent through a relay.
+What a full device hands the satellite at setup, over BLE ([Setup over BLE](#setup-over-ble)) or over USB serial from `lz satellite add` (development). It holds keys and is never sent through a relay.
 
 | Length | Content |
 |---|---|
@@ -441,6 +441,49 @@ What a full device hands the satellite at setup, over BLE (later) or over USB se
 | `n` × (32 + 2 + at most 698) | Per contact: own mailbox identifier, length of the record, [satellite contact record](#satellite-contact-record) |
 
 The header is at most 461 bytes. The satellite replaces every enrolment token with its own at once (`PUT readers/{own}` with `token_hash`).
+
+#### Setup over BLE
+
+A full device (in M10 the Android app) hands the satellite its [setup](#satellite-setup), or only a new WiFi, over Bluetooth Low Energy. Both sides draw fresh keys, compare a six-digit code and then talk encrypted. The person confirms the code on the phone **and** with a press on the satellite (decided on 2026-11-30): the phone's confirmation protects the phone, the press protects the satellite, which cannot otherwise know that the person saw matching digits.
+
+**Setup mode.** A satellite without a state is in setup mode. An installed one enters it when the button is held at power-on and released after 2 to 10 seconds (held longer: factory reset); in that mode it takes only a new WiFi. In setup mode it advertises the service below with the name `Lebenszeichen XXXX`, where `XXXX` are four uppercase hex digits of its reader identifier, and shows the same name.
+
+**GATT service** `4f95136e-a776-489b-8e01-42757edbd79c` with two characteristics:
+
+| Characteristic | UUID | Properties | Direction |
+|---|---|---|---|
+| RX | `4f95136e-a776-489b-8e01-42757edbd79d` | write | phone → satellite |
+| TX | `4f95136e-a776-489b-8e01-42757edbd79e` | notify | satellite → phone |
+
+**Fragments.** A message is sent as fragments, each one write or notification: one byte `0x01` for the last fragment of a message and `0x00` for any other, then up to MTU − 4 bytes of the message. A message is at most 512 bytes; a longer one, a fragment with another first byte, or an empty message ends the session.
+
+**Messages.** The first byte is the type.
+
+| Type | Direction | Content |
+|---|---|---|
+| `0x01` commit | phone → satellite | 32: `SHA-256("lebenszeichen-ble-v1-commit" \|\| P \|\| p)` |
+| `0x02` offer | satellite → phone | 32: satellite public key `S`, 32: random `s`, 16: its reader identifier, 1: `0x01` if installed, else `0x00` |
+| `0x03` reveal | phone → satellite | 32: phone public key `P`, 32: random `p` |
+| `0x10` sealed | both | `crypto_secretbox` of an inner message (16 bytes tag, then the ciphertext) |
+
+`P`, `S` are X25519 public keys drawn for this session; `p`, `s` are 32 random bytes. The satellite checks the commitment against the `reveal`; a mismatch ends the session with nothing shown. Then both show the **check code**, `six_digits(SHA-256("lebenszeichen-ble-v1-code" || P || S || p || s))` as in pairing. The phone fixed `P` and `p` before it saw `S` and `s`, and the satellite fixed them before it saw `P` and `p`, so someone in between cannot steer the digits.
+
+The **session key** is `SHA-256("lebenszeichen-ble-v1-key" || k || P || S || p || s)`, where `k` is the X25519 shared secret of the own secret key and the other side's public key; an all-zero `k` (a low-order key) ends the session. The nonce of a sealed message is the direction byte (`0x50` from the phone, `0x53` from the satellite), the 8-byte big-endian count of sealed messages sent so far in that direction, starting at 0, and 15 zero bytes. A sealed message that does not open with the next expected count ends the session.
+
+**Inner messages**, first byte the type:
+
+| Type | Direction | Content |
+|---|---|---|
+| `0x20` confirmed | phone → satellite | – the person confirmed the code on the phone |
+| `0x21` pressed | satellite → phone | – the person pressed the button while the code was shown |
+| `0x22` setup part | phone → satellite | 2: index, 2: count (big-endian), 1 to 200: the next part of the [setup](#satellite-setup); only to a satellite that is not installed |
+| `0x23` wifi | phone → satellite | 1 + at most 32: WiFi name, 1 + at most 64: password (UTF-8); only to an installed satellite |
+| `0x30` status | satellite → phone | 1: step, 1: detail (signed) |
+| `0x31` abort | both | 1: reason |
+
+Every inner message is at most 256 bytes, so a setup goes as parts in order, index 0 to count − 1, with the same count of at most 80 in each; a part out of order ends the session. `setup` and `wifi` are accepted only after both `confirmed` and `pressed`, and only once per session. Steps of `status`: `0x01` stored (setup installed, or new WiFi stored), `0x02` WiFi connected, `0x03` relay reached (the satellite is done and ends the session); failures `0x81` setup refused (detail: the C library's error code), `0x82` WiFi failed (detail `1` wrong password, `2` network not found, `0` other), `0x83` relay not reached. Reasons of `abort`: `0x01` the person cancelled, `0x02` protocol error, `0x03` timeout. Either side gives up after 120 seconds without progress.
+
+The phone registers the satellite (with the reader identifier from the `offer`) only after both confirmations, and removes it again if the satellite does not report `0x03` (decided on 2026-11-30).
 
 ### Known gaps
 

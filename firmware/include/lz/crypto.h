@@ -42,6 +42,10 @@ int lz_crypto_init(void);
 /* Public key for a secret X25519 key. */
 int lz_scalarmult_base(uint8_t pk[32], const uint8_t sk[32]);
 
+/* The X25519 shared secret q of a secret and a public key. Fails (-1) for
+ * a low-order public key, which gives all zeros. */
+int lz_scalarmult(uint8_t q[32], const uint8_t sk[32], const uint8_t pk[32]);
+
 /* The shared key of crypto_box_beforenm. Fails (-1) for a peer key that
  * gives the all-zero shared secret (a low-order point). */
 int lz_box_beforenm(uint8_t k[32], const uint8_t pk[32], const uint8_t sk[32]);

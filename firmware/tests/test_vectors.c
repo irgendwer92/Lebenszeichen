@@ -8,6 +8,7 @@
  */
 #include <stdlib.h>
 
+#include "lz/ble.h"
 #include "test.h"
 
 static size_t hex_field(const t_json *o, const char *key, uint8_t *out, size_t cap)
@@ -188,6 +189,139 @@ static void record_and_setup(const t_json *root, t_world *w)
              (uint64_t)t_json_num(t_json_get(rep, "due_at")));
 }
 
+/* ---- setup over BLE ---- */
+
+static int ble_random(void *user, uint8_t *buf, size_t len)
+{
+    t_rng_fill((t_rng *)user, buf, len);
+    return 0;
+}
+
+static size_t hex_of(const t_json *v, uint8_t *out, size_t cap)
+{
+    size_t slen;
+    const char *s = t_json_str(v, &slen);
+    int n = s ? t_unhex(out, cap, s, slen) : -1;
+    CHECK(n >= 0);
+    return n < 0 ? 0 : (size_t)n;
+}
+
+/* Feeds a message to the satellite through the reassembler, in fragments
+ * of 20 bytes as a small MTU would give them. */
+static int ble_feed(lz_ble *b, const uint8_t *m, size_t len, int *event)
+{
+    lz_ble_reasm rx;
+    uint8_t frag[21];
+    size_t off = 0;
+    const uint8_t *msg = NULL;
+    size_t mlen = 0;
+    int r = 0;
+    memset(&rx, 0, sizeof rx);
+    while (off < len) {
+        size_t n = len - off > 20 ? 20 : len - off;
+        frag[0] = off + n == len ? 1 : 0;
+        memcpy(frag + 1, m + off, n);
+        r = lz_ble_reasm_push(&rx, frag, n + 1, &msg, &mlen);
+        off += n;
+    }
+    CHECK_EQ(r, 1);
+    if (r != 1) return -1;
+    return lz_ble_receive(b, msg, mlen, event);
+}
+
+static int g_ble;
+
+static void ble_vectors(const t_json *root)
+{
+    const t_json *sessions = t_json_get(root, "ble");
+    static uint8_t setup_buf[LZ_BLE_SETUP_PART * LZ_BLE_MAX_PARTS], expected_setup[16384];
+    size_t setup_len = hex_field(root, "setup", expected_setup, sizeof expected_setup);
+    size_t i;
+    CHECK(sessions != NULL && t_json_len(sessions) == 2);
+    for (i = 0; sessions && i < t_json_len(sessions); i++) {
+        const t_json *v = t_json_at(sessions, i);
+        uint8_t seed[128], reader[16], m[LZ_BLE_MAX_MESSAGE], want[LZ_BLE_MAX_MESSAGE];
+        size_t slen, n, k, wlen;
+        const char *name = t_json_str(t_json_get(v, "name"), &slen);
+        int installed = name && slen == 4 && memcmp(name, "wifi", 4) == 0;
+        const char *code;
+        t_rng rng;
+        lz_platform pf;
+        lz_ble b;
+        int ev = -1;
+        const t_json *payload;
+
+        n = hex_of(t_json_get(v, "satellite_seed"), seed, sizeof seed);
+        t_rng_init(&rng, seed, n);
+        memset(&pf, 0, sizeof pf);
+        pf.user = &rng;
+        pf.random = ble_random;
+        CHECK(hex_of(t_json_get(v, "reader"), reader, 16) == 16);
+        CHECK(lz_ble_init(&b, &pf, reader, installed, installed ? NULL : setup_buf,
+                          sizeof setup_buf) == LZ_OK);
+
+        n = hex_of(t_json_get(v, "commit"), m, sizeof m);
+        CHECK(ble_feed(&b, m, n, &ev) == LZ_OK);
+        CHECK_EQ(ev, LZ_BLE_EV_OFFER);
+        wlen = hex_of(t_json_get(v, "offer"), want, sizeof want);
+        CHECK_EQ(b.out_len, wlen);
+        CHECK_MEM(b.out, want, wlen);
+
+        n = hex_of(t_json_get(v, "reveal"), m, sizeof m);
+        CHECK(ble_feed(&b, m, n, &ev) == LZ_OK);
+        CHECK_EQ(ev, LZ_BLE_EV_CODE);
+        code = t_json_str(t_json_get(v, "code"), &slen);
+        CHECK(code && slen == 6 && memcmp(b.code, code, 6) == 0);
+
+        n = hex_of(t_json_get(v, "confirmed"), m, sizeof m);
+        CHECK(ble_feed(&b, m, n, &ev) == LZ_OK);
+        CHECK_EQ(ev, LZ_BLE_EV_CONFIRMED);
+
+        CHECK(lz_ble_press(&b) == LZ_OK);
+        wlen = hex_of(t_json_get(v, "pressed"), want, sizeof want);
+        CHECK_EQ(b.out_len, wlen);
+        CHECK_MEM(b.out, want, wlen);
+
+        payload = t_json_get(v, "payload");
+        for (k = 0; payload && k < t_json_len(payload); k++) {
+            n = hex_of(t_json_at(payload, k), m, sizeof m);
+            CHECK(ble_feed(&b, m, n, &ev) == LZ_OK);
+        }
+        if (installed) {
+            CHECK_EQ(ev, LZ_BLE_EV_WIFI);
+            CHECK(b.wifi_name_len == 4 && memcmp(b.wifi_name, "Home", 4) == 0);
+            CHECK(b.wifi_password_len == 13 && memcmp(b.wifi_password, "correct horse", 13) == 0);
+        } else {
+            CHECK_EQ(ev, LZ_BLE_EV_SETUP);
+            CHECK_EQ(b.setup_len, setup_len);
+            CHECK_MEM(b.setup, expected_setup, setup_len);
+        }
+
+        CHECK(lz_ble_status(&b, LZ_BLE_STEP_STORED, 0) == LZ_OK);
+        wlen = hex_of(t_json_get(v, "status_stored"), want, sizeof want);
+        CHECK_EQ(b.out_len, wlen);
+        CHECK_MEM(b.out, want, wlen);
+        CHECK(lz_ble_status(&b, LZ_BLE_STEP_WIFI_FAILED, 1) == LZ_OK);
+        wlen = hex_of(t_json_get(v, "status_wifi_failed"), want, sizeof want);
+        CHECK_EQ(b.out_len, wlen);
+        CHECK_MEM(b.out, want, wlen);
+        lz_ble_wipe(&b);
+        g_ble++;
+
+        /* A reveal that does not match the commitment ends it. */
+        t_rng_init(&rng, seed, n = hex_of(t_json_get(v, "satellite_seed"), seed, sizeof seed));
+        CHECK(lz_ble_init(&b, &pf, reader, installed, setup_buf, sizeof setup_buf) == LZ_OK);
+        n = hex_of(t_json_get(v, "commit"), m, sizeof m);
+        CHECK(ble_feed(&b, m, n, &ev) == LZ_OK);
+        n = hex_of(t_json_get(v, "reveal"), m, sizeof m);
+        m[40] ^= 1;
+        CHECK(ble_feed(&b, m, n, &ev) != LZ_OK);
+        /* And nothing works after a failure. */
+        CHECK(lz_ble_press(&b) != LZ_OK);
+        lz_ble_wipe(&b);
+    }
+}
+
 void suite_vectors(const char *path)
 {
     size_t len, slen;
@@ -221,7 +355,9 @@ void suite_vectors(const char *path)
     w.now = 1794600000;
     t_rng_init(&w.rng, (const uint8_t *)"w", 1);
     record_and_setup(root, &w);
-    printf("vectors: %d channel, %d contact envelopes reproduced\n", g_channel, g_contact);
+    ble_vectors(root);
+    printf("vectors: %d channel, %d contact envelopes, %d BLE sessions reproduced\n", g_channel,
+           g_contact, g_ble);
     t_json_free(root);
     free(text);
 }

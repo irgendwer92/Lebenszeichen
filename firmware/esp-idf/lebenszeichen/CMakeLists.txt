@@ -6,7 +6,7 @@ set(core ../../src)
 idf_component_register(
   SRCS
     ${core}/crypto.c ${core}/sha256.c ${core}/wire.c ${core}/relay.c
-    ${core}/ledger.c ${core}/satellite.c ${core}/io.c ${core}/store.c
+    ${core}/ledger.c ${core}/satellite.c ${core}/io.c ${core}/store.c ${core}/ble.c
     lz_esp.c lz_esp_net.c lz_esp_setup.c
   INCLUDE_DIRS include ../../include
   PRIV_INCLUDE_DIRS ${core}

@@ -9,6 +9,7 @@
 
 pub use lz_wire as wire;
 
+pub mod ble;
 pub mod contact;
 pub mod crypto;
 pub mod group;

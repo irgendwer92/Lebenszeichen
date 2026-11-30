@@ -30,7 +30,8 @@ set(LZ_SOURCES
   src/ledger.c
   src/satellite.c
   src/io.c
-  src/store.c)
+  src/store.c
+  src/ble.c)
 
 if(LZ_CRYPTO STREQUAL "tweetnacl")
   list(APPEND LZ_SOURCES third_party/tweetnacl/tweetnacl.c)
