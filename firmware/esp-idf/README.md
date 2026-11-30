@@ -59,8 +59,8 @@ stty -F /dev/ttyACM0 raw -echo
 lz satellite add Kitchen --wifi-name 'Home' --wifi-password '…' > /dev/ttyACM0
 ```
 
-`lz` prints the setup as hex; the satellite takes it as soon as what has
-arrived forms a setup, stores it, answers `lz-setup: ok` and connects. The
+`lz` prints the setup as hex; the satellite tries it once the input
+pauses, stores it, answers `lz-setup: ok` and connects. The
 setup holds keys: send it only over the cable, and keep the WiFi password
 out of the shell history (a leading space with `HISTCONTROL=ignorespace`,
 or read it into a variable). Nothing is logged while the satellite waits,

@@ -740,8 +740,9 @@ ESP-IDF 6.1, built in CI with the official Docker image.
   blinking after a minute without WiFi or relay, with the clock off or
   access lost, purple for setup and reset.
 - **Setup over USB serial** takes the hex `lz satellite add` prints, as it
-  is (`> /dev/ttyACM0`); every line end tries what has arrived, nothing is
-  printed while waiting.
+  is (`> /dev/ttyACM0`); once input pauses for 300 ms, what has arrived is
+  tried (trying at every line end lost bytes: the receive buffer overflowed
+  while the core worked), nothing is printed while waiting.
 - **Reset**: the answer button held at power-on shows a 10-second
   countdown; released earlier, nothing happens.
 - **Storage**: the blob in NVS (192 KB partition for up to `lz_save_max()`

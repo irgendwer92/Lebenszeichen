@@ -68,8 +68,8 @@ void lz_esp_long_press(void);
 void lz_esp_ask(uint8_t button);
 
 /* Setup over USB serial (USB-Serial-JTAG), for development until BLE:
- * reads the hex that `lz satellite add` prints, line by line, and returns
- * as soon as it forms a setup the core accepts; that setup is installed
+ * reads the hex that `lz satellite add` prints and, once input pauses for
+ * 300 ms, tries it as a setup; the first one the core accepts is installed
  * and stored. Logging is silenced while it waits. progress(user, bytes,
  * refused) is called as hex arrives, and with bytes 0 when input stopped
  * for 5 seconds without forming a setup (refused: the core's error for

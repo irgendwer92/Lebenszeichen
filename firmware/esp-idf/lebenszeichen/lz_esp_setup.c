@@ -2,8 +2,9 @@
 /*
  * Setup over USB serial (development, until BLE setup, m10-satellite.md
  * decision 10): `lz satellite add` prints the setup as hex, 64 digits per
- * line. Every line end tries what has arrived so far; the first setup the
- * core accepts is installed. Nothing is printed while waiting, so that a
+ * line. Once input pauses for 300 ms, what has arrived is tried as a setup;
+ * the first one the core accepts is installed. Nothing slow runs while
+ * bytes come in, so the receive buffer cannot overflow. Nothing is printed while waiting, so that a
  * host terminal that echoes cannot feed log lines back in.
  */
 #include <stdlib.h>
@@ -18,6 +19,7 @@
 /* The largest setup: header and every contact at its largest. */
 #define SETUP_MAX (461 + LZ_MAX_CONTACTS * (32 + 2 + 698))
 #define IDLE_MS 5000
+#define PAUSE_MS 300
 
 static int hexval(uint8_t c)
 {
@@ -34,7 +36,7 @@ static void say(const char *s)
 
 int lz_esp_setup_serial(void (*progress)(void *user, size_t bytes, int refused), void *user)
 {
-    usb_serial_jtag_driver_config_t cfg = {.rx_buffer_size = 1024, .tx_buffer_size = 256};
+    usb_serial_jtag_driver_config_t cfg = {.rx_buffer_size = 4096, .tx_buffer_size = 256};
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) return LZ_E_STATE;
     uint8_t *buf = malloc(SETUP_MAX);
     if (!buf) {
@@ -48,11 +50,22 @@ int lz_esp_setup_serial(void (*progress)(void *user, size_t bytes, int refused),
     int nibble = -1, last = LZ_OK, done = 0;
     TickType_t quiet_since = xTaskGetTickCount();
     uint8_t chunk[128];
+    int tried = 1; /* nothing new since the last try */
     while (!done) {
-        int got = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(250));
+        int got = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(50));
+        TickType_t quiet = xTaskGetTickCount() - quiet_since;
         if (got <= 0) {
-            if ((n || last != LZ_OK) &&
-                xTaskGetTickCount() - quiet_since > pdMS_TO_TICKS(IDLE_MS)) {
+            if (!tried && quiet >= pdMS_TO_TICKS(PAUSE_MS)) {
+                tried = 1;
+                if (n && nibble < 0) {
+                    if (progress) progress(user, n, LZ_OK);
+                    last = lz_esp_install(buf, n);
+                    if (last == LZ_OK) done = 1;
+                } else {
+                    last = n ? LZ_E_TRUNCATED : LZ_OK;
+                }
+            }
+            if (!done && (n || last != LZ_OK) && quiet > pdMS_TO_TICKS(IDLE_MS)) {
                 /* Input stopped without a setup: start over. */
                 if (progress) progress(user, 0, last);
                 lz_wipe(buf, n);
@@ -63,7 +76,8 @@ int lz_esp_setup_serial(void (*progress)(void *user, size_t bytes, int refused),
             continue;
         }
         quiet_since = xTaskGetTickCount();
-        for (int i = 0; i < got && !done; i++) {
+        tried = 0;
+        for (int i = 0; i < got; i++) {
             uint8_t c = chunk[i];
             int v = hexval(c);
             if (v >= 0) {
@@ -75,13 +89,7 @@ int lz_esp_setup_serial(void (*progress)(void *user, size_t bytes, int refused),
                 } else {
                     last = LZ_E_TOO_LONG;
                 }
-            } else if (c == '\n' || c == '\r') {
-                if (n && nibble < 0) {
-                    last = lz_esp_install(buf, n);
-                    if (last == LZ_OK) done = 1;
-                    else if (progress) progress(user, n, LZ_OK);
-                }
-            } else if (c != ' ' && c != '\t') {
+            } else if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
                 /* Anything else is not a setup: drop what came so far. */
                 lz_wipe(buf, n);
                 n = 0;
