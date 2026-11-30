@@ -781,10 +781,12 @@ Items marked "model" are covered by the reference satellite against the
 fake relay (`crates/client/src/tests/satellite.rs`, 2026-11-26); they stay
 open until the ESP32-C6 passes them.
 
-- [ ] Relay migration from schema 2: existing mailboxes and readers work
+- [x] Relay migration from schema 2: existing mailboxes and readers work
       with the shared token; old `lz` against the new relay passes its
       tests. (Relay side covered by `migration_from_version_2` and the
-      existing relay tests, 2026-11-25.)
+      existing relay tests, 2026-11-25; the live relay migrated on
+      2026-11-30, and the released Android app kept sending and receiving
+      through it.)
 - [x] Updated devices switch to own tokens; the shared token then no
       longer subscribes as them.
       (Client tests, `crates/client/src/tests/tokens.rs`, 2026-11-25.)
@@ -805,7 +807,11 @@ open until the ESP32-C6 passes them.
       2026-11-26; relay side in `crates/relay/tests/relay.rs`.)
 - [ ] Satellite shows a request from the test contact; a press sends a
       `manual` response; the phone withdraws its display.
-      (model: `a_press_answers_every_open_request_and_the_phone_withdraws_its_own`)
+      (model: `a_press_answers_every_open_request_and_the_phone_withdraws_its_own`;
+      ESP32-C6, 2026-11-30: the satellite of a person whose only full
+      device is `lz` showed "Owner wants a sign of life" for a request from
+      the user's phone, and a press answered it on the phone. The full
+      device withdrawing its display is still to be seen in the app.)
 - [ ] Request answered on the phone: the satellite's light goes off.
       (model: `an_answer_elsewhere_turns_the_light_off`)
 - [ ] Rules changed on the phone reach the satellite; a request beyond the
