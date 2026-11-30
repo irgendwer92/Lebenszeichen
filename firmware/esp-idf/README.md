@@ -17,8 +17,8 @@ two push buttons to GND (no resistors: internal pull-ups).
 
 | Part | Pin |
 |---|---|
-| OLED SDA | GPIO20 |
-| OLED SCL | GPIO19 |
+| OLED SDA | GPIO19 |
+| OLED SCL | GPIO20 |
 | OLED VCC / GND | 3V3 / GND |
 | Answer button | GPIO18 → GND |
 | Ask button | GPIO14 → GND |

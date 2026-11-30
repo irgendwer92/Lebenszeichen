@@ -730,8 +730,8 @@ as they were); the C tests reproduce all of them byte for byte.
 Step 4b: `firmware/esp-idf/` ([README](../firmware/esp-idf/README.md)),
 ESP-IDF 6.1, built in CI with the official Docker image.
 
-- **Board**: ESP32-C6 SuperMini, SSD1306 128×64 on I²C (SDA GPIO20, SCL
-  GPIO19), answer button GPIO18, ask button GPIO14 (both to GND), the
+- **Board**: ESP32-C6 SuperMini, SSD1306 128×64 on I²C (SDA GPIO19, SCL
+  GPIO20), answer button GPIO18, ask button GPIO14 (both to GND), the
   onboard WS2812 on GPIO8 as the light. The BOOT button is not used: held at
   power-on it starts the flasher, which would clash with the reset hold.
 - **Light**: blue pulse while a request is open, a green flash after
