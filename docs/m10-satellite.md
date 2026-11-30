@@ -805,13 +805,16 @@ open until the ESP32-C6 passes them.
       or store handover slots (all `401`).
       (Client tests against the fake relay, `the_satellite_cannot_act_as_a_full_device`,
       2026-11-26; relay side in `crates/relay/tests/relay.rs`.)
-- [ ] Satellite shows a request from the test contact; a press sends a
+- [x] Satellite shows a request from the test contact; a press sends a
       `manual` response; the phone withdraws its display.
       (model: `a_press_answers_every_open_request_and_the_phone_withdraws_its_own`;
       ESP32-C6, 2026-11-30: the satellite of a person whose only full
       device is `lz` showed "Owner wants a sign of life" for a request from
-      the user's phone, and a press answered it on the phone. The full
-      device withdrawing its display is still to be seen in the app.)
+      the user's phone, and a press answered it on the phone. Then on the
+      user's own person (branch apps on Android, Windows, Linux; `lz` as
+      device "Bench" for the setup): "claude wants a sign of life", a press
+      answered, and the Android app withdrew its notification; the app's
+      device list shows the satellite with its settings.)
 - [x] Request answered on the phone: the satellite's light goes off.
       (model: `an_answer_elsewhere_turns_the_light_off`; ESP32-C6,
       2026-11-30: answered with `lz respond`, the satellite closed the
