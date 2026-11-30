@@ -21,7 +21,7 @@ int lz_ledger_open(const lz_ledger *l, const lz_rules *rules, uint64_t now)
 {
     int i;
     for (i = 0; i < l->n; i++) {
-        if (!l->e[i].answered && now < expiry(&l->e[i], rules)) return i;
+        if (!l->e[i].answered && !l->e[i].expired && now < expiry(&l->e[i], rules)) return i;
     }
     return -1;
 }
@@ -204,6 +204,14 @@ int lz_ledger_release(lz_ledger *l, const lz_rules *rules, uint64_t now)
     return released;
 }
 
+void lz_ledger_close_expired(lz_ledger *l, const lz_rules *rules, uint64_t now)
+{
+    int i;
+    for (i = 0; i < l->n; i++) {
+        if (!l->e[i].answered && now >= expiry(&l->e[i], rules)) l->e[i].expired = 1;
+    }
+}
+
 void lz_ledger_prune(lz_ledger *l, const lz_rules *rules, uint64_t now)
 {
     int i = 0;
@@ -211,7 +219,7 @@ void lz_ledger_prune(lz_ledger *l, const lz_rules *rules, uint64_t now)
     while (i < l->n) {
         const lz_entry *e = &l->e[i];
         int in_week = now < lz_sat_add(e->at, LZ_WEEK_SECS);
-        int open = !e->answered && now < expiry(e, rules);
+        int open = !e->answered && !e->expired && now < expiry(e, rules);
         if (in_week || open) {
             i++;
         } else {

@@ -88,6 +88,8 @@ void lz_ledger_hold(lz_ledger *l, const uint8_t id[16], uint64_t at);
 /* After a manual answer: records the held requests the rules allowed when
  * they were sent; returns how many. */
 int lz_ledger_release(lz_ledger *l, const lz_rules *rules, uint64_t now);
+/* Before the rules change: requests expired under the old ones stay closed. */
+void lz_ledger_close_expired(lz_ledger *l, const lz_rules *rules, uint64_t now);
 
 /* Replay protection with a floor: returns 1 if the message counts as seen
  * (remembered, or sent at or before the newest identifier forgotten for

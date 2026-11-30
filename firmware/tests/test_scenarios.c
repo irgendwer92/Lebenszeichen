@@ -413,6 +413,63 @@ static void a_request_held_behind_one_answered_elsewhere(void)
     CHECK(lz_ledger_find(in, r3.id) < 0);
 }
 
+static void a_response_before_the_note_of_the_request_is_kept(void)
+{
+    /* The contact's answer to a request asked on the phone arrives before
+     * the phone's home_requested. */
+    scen *s = &S;
+    lz_message m, resp;
+    uint8_t request[16];
+    scen_init(s, 1, NULL);
+    memset(request, 0x77, 16);
+    resp = msg(LZ_T_RESPONSE);
+    memcpy(resp.u.response.request, request, 16);
+    resp.u.response.kind = LZ_KIND_MANUAL;
+    fr_clear_events(&s->fr);
+    contact_sends(s, 0, &resp);
+    CHECK_EQ(fr_events(&s->fr, LZ_EV_ANSWER), 0);
+    CHECK_EQ(s->ctx.contacts[0].nheld_resp, 1);
+    /* Kept across a restart. */
+    scen_restart(s);
+    CHECK_EQ(s->ctx.contacts[0].nheld_resp, 1);
+    m = msg(LZ_T_HOME_REQUESTED);
+    memcpy(m.u.requested.contact, s->c[0].own_mailbox, 32);
+    memcpy(m.u.requested.request, request, 16);
+    m.u.requested.at = s->w.now - 60;
+    fr_clear_events(&s->fr);
+    phone_sends(s, &m);
+    CHECK_EQ(fr_events(&s->fr, LZ_EV_ANSWER), 1);
+    CHECK_EQ(s->ctx.contacts[0].nheld_resp, 0);
+    CHECK_EQ(s->fr.led, LZ_LED_ANSWER_MANUAL);
+    CHECK(s->ctx.contacts[0].outgoing.e[0].answered);
+}
+
+static void a_request_expired_before_the_rules_changed_stays_closed(void)
+{
+    scen *s = &S;
+    lz_message m;
+    scen_init(s, 1, NULL);
+    m = msg(LZ_T_HOME_RULES);
+    memcpy(m.u.rules_set.contact, s->c[0].own_mailbox, 32);
+    m.u.rules_set.rules = LZ_RULES_DEFAULT;
+    m.u.rules_set.rules.expiry_minutes = 3;
+    phone_sends(s, &m);
+    request_from(s, 0);
+    CHECK(is_open(s, 0));
+    scen_advance(s, 5 * 60);
+    CHECK(!is_open(s, 0));
+    m = msg(LZ_T_HOME_RULES);
+    memcpy(m.u.rules_set.contact, s->c[0].own_mailbox, 32);
+    m.u.rules_set.rules = LZ_RULES_DEFAULT;
+    phone_sends(s, &m);
+    CHECK_EQ(s->ctx.contacts[0].own_rules.expiry_minutes, 1440);
+    CHECK(!is_open(s, 0));
+    CHECK(s->fr.led != LZ_LED_REQUEST);
+    /* And after a restart. */
+    scen_restart(s);
+    CHECK(!is_open(s, 0));
+}
+
 static void requests_made_elsewhere_reach_the_satellite(void)
 {
     scen *s = &S;
@@ -1210,6 +1267,8 @@ void suite_scenarios(void)
     a_press_answers_every_open_request();
     an_answer_elsewhere_turns_the_light_off();
     a_request_held_behind_one_answered_elsewhere();
+    a_response_before_the_note_of_the_request_is_kept();
+    a_request_expired_before_the_rules_changed_stays_closed();
     requests_made_elsewhere_reach_the_satellite();
     asking_obeys_the_rules_of_the_contact();
     reported_answers_after_the_waiting_time_only_where_allowed_once();

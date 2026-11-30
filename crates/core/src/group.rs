@@ -35,6 +35,9 @@ pub enum SyncEvent {
     Requested {
         contact: MailboxId,
         request: MessageId,
+        /// Responses of the contact that came before this note and are
+        /// accepted now: kind and sending time.
+        responses: Vec<(ResponseKind, u64)>,
     },
     /// Another device answered this request.
     Responded {
@@ -341,10 +344,11 @@ impl Device {
             .state;
         match message.body {
             Body::Requested(r) => {
-                state.apply_requested(r.request, r.at, now);
+                let responses = responses_of(state.apply_requested(r.request, r.at, now));
                 SyncEvent::Requested {
                     contact,
                     request: r.request,
+                    responses,
                 }
             }
             Body::Responded(r) => {
@@ -358,7 +362,7 @@ impl Device {
                 }
             }
             Body::RulesSet(set) => {
-                if state.apply_own_rules(set.rules, stamp) {
+                if state.apply_own_rules(set.rules, stamp, now) {
                     SyncEvent::RulesSet {
                         contact,
                         rules: set.rules,
@@ -747,6 +751,17 @@ fn contact_from_record(own_mailbox: MailboxId, record: ContactRecord) -> StoredC
     }
 }
 
+/// Kind and time of the `Event::Response`s among `events`.
+pub(crate) fn responses_of(events: Vec<crate::contact::Event>) -> Vec<(ResponseKind, u64)> {
+    events
+        .into_iter()
+        .filter_map(|e| match e {
+            crate::contact::Event::Response { kind, at, .. } => Some((kind, at)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use rand_core::OsRng;
@@ -859,6 +874,7 @@ pub(crate) mod tests {
             [SyncEvent::Requested {
                 contact: ANNA,
                 request: id,
+                responses: vec![],
             }]
         );
         let b_state = state(&mut b, &ANNA);
@@ -927,6 +943,57 @@ pub(crate) mod tests {
             state(&mut a, &ANNA).incoming,
             "both devices count the same"
         );
+    }
+
+    #[test]
+    fn a_response_before_the_note_of_the_request_is_kept() {
+        // B gets the contact's response to A's request before A's note
+        // that it asked.
+        let (mut a, mut b, mut peer) = two_devices();
+        let (id, request) = state(&mut a, &ANNA).request(T + HOUR, &mut OsRng).unwrap();
+        a.sync_requested(&ANNA, id, T + HOUR, T + HOUR, &mut OsRng)
+            .unwrap();
+        peer.receive(&request, T + HOUR).unwrap();
+        let response = peer.respond(&id, T + 2 * HOUR, &mut OsRng).unwrap();
+        assert_eq!(
+            state(&mut b, &ANNA)
+                .receive(&response, T + 3 * HOUR)
+                .unwrap(),
+            Event::Ignored(Ignored::UnknownRequest)
+        );
+        assert_eq!(
+            deliver(&mut a, &mut b, T + 3 * HOUR),
+            [SyncEvent::Requested {
+                contact: ANNA,
+                request: id,
+                responses: vec![(ResponseKind::Manual, T + 2 * HOUR)],
+            }]
+        );
+        let b_state = state(&mut b, &ANNA);
+        assert!(b_state.outgoing.held_responses.is_empty());
+        // Answered: the next request waits only for the contact's interval.
+        assert_eq!(b_state.next_request_at(T + 3 * HOUR), T + 8 * HOUR);
+    }
+
+    #[test]
+    fn a_request_expired_before_the_rules_changed_stays_closed() {
+        let (mut a, _b, mut peer) = two_devices();
+        let short = Rules {
+            expiry_minutes: 3,
+            ..Rules::DEFAULT
+        };
+        state(&mut a, &ANNA)
+            .set_rules(short, T, &mut OsRng)
+            .unwrap();
+        let (id, request) = peer.request(T + HOUR, &mut OsRng).unwrap();
+        state(&mut a, &ANNA).receive(&request, T + HOUR).unwrap();
+        assert_eq!(state(&mut a, &ANNA).open_request(T + HOUR + 60), Some(id));
+        let later = T + HOUR + 5 * 60;
+        assert_eq!(state(&mut a, &ANNA).open_request(later), None);
+        state(&mut a, &ANNA)
+            .set_rules(Rules::DEFAULT, later, &mut OsRng)
+            .unwrap();
+        assert_eq!(state(&mut a, &ANNA).open_request(later), None);
     }
 
     #[test]

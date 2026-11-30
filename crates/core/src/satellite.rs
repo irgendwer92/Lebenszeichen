@@ -283,6 +283,9 @@ pub enum ChannelEvent {
         satellite: ReaderId,
         contact: MailboxId,
         request: MessageId,
+        /// Responses of the contact that came before this note and are
+        /// accepted now: kind and sending time.
+        responses: Vec<(ResponseKind, u64)>,
     },
     /// The satellite shared its state (`Some`) or ended it (`None`); the
     /// handed state here changed accordingly.
@@ -769,11 +772,16 @@ impl Device {
                         }
                     }
                     Body::SatAsked(r) => {
-                        state.apply_requested(r.request, r.at.min(now), now);
+                        let responses = crate::group::responses_of(state.apply_requested(
+                            r.request,
+                            r.at.min(now),
+                            now,
+                        ));
                         ChannelEvent::Asked {
                             satellite,
                             contact,
                             request: r.request,
+                            responses,
                         }
                     }
                     _ => unreachable!("matched above"),

@@ -28,6 +28,24 @@ pub struct Entry {
     pub answered_at: Option<u64>,
     /// Reason of the reported response, once one was sent or received.
     pub reported: Option<Reason>,
+    /// Expired under the rules that applied before they changed: stays
+    /// closed even if a longer expiry time would reopen it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expired: bool,
+}
+
+/// A response to a request this device does not know yet: sent from
+/// another own device, whose note (`requested`, `sat_asked`,
+/// `home_requested`) may arrive after the response.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldResponse {
+    #[serde(with = "crate::hex")]
+    pub request: MessageId,
+    /// Sending time of the response.
+    pub at: u64,
+    /// The reason of a reported response; `None` for a manual one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported: Option<Reason>,
 }
 
 /// A request that was discarded only because another one was open when it
@@ -57,6 +75,10 @@ pub struct Ledger {
     /// show that the open one was answered before they were sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<Held>,
+    /// Responses to requests not known yet, until they could no longer
+    /// count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_responses: Vec<HeldResponse>,
 }
 
 impl Ledger {
@@ -92,7 +114,42 @@ impl Ledger {
     pub fn open(&self, rules: &Rules, now: u64) -> Option<&Entry> {
         self.entries
             .iter()
-            .find(|e| e.answered_at.is_none() && now < expiry(e, rules))
+            .find(|e| e.answered_at.is_none() && !e.expired && now < expiry(e, rules))
+    }
+
+    /// Before the rules change: requests that expired under the old ones
+    /// stay closed.
+    pub fn close_expired(&mut self, rules: &Rules, now: u64) {
+        for e in &mut self.entries {
+            if e.answered_at.is_none() && now >= expiry(e, rules) {
+                e.expired = true;
+            }
+        }
+    }
+
+    /// Keeps a response to a request not known yet; at most one manual and
+    /// one reported per request, at most [`MAX_HELD`] in all.
+    pub fn hold_response(&mut self, response: HeldResponse) {
+        let same = |h: &HeldResponse| {
+            h.request == response.request && h.reported.is_some() == response.reported.is_some()
+        };
+        if self.held_responses.iter().any(same) {
+            return;
+        }
+        if self.held_responses.len() == MAX_HELD {
+            self.held_responses.remove(0);
+        }
+        self.held_responses.push(response);
+    }
+
+    /// Takes the held responses to `request`, the reported one first.
+    pub fn take_responses(&mut self, request: &MessageId) -> Vec<HeldResponse> {
+        let (mut taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_responses)
+            .into_iter()
+            .partition(|h| &h.request == request);
+        self.held_responses = kept;
+        taken.sort_by_key(|h| h.reported.is_none());
+        taken
     }
 
     /// Looks up a request that has not expired, answered or not.
@@ -109,6 +166,7 @@ impl Ledger {
             at,
             answered_at: None,
             reported: None,
+            expired: false,
         });
     }
 
@@ -195,9 +253,11 @@ impl Ledger {
     pub fn prune(&mut self, rules: &Rules, now: u64) {
         self.held
             .retain(|h| now < h.at.saturating_add(minutes(rules.expiry_minutes)));
+        self.held_responses
+            .retain(|h| now < h.at.saturating_add(minutes(rules.expiry_minutes)));
         self.entries.retain(|e| {
             let in_week = now < e.at.saturating_add(WEEK_SECS);
-            let open = e.answered_at.is_none() && now < expiry(e, rules);
+            let open = e.answered_at.is_none() && !e.expired && now < expiry(e, rules);
             in_week || open
         });
     }

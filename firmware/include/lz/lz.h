@@ -70,7 +70,17 @@ typedef struct {
     uint64_t answered_at;
     uint8_t answered;
     uint8_t reported;
+    uint8_t expired; /* expired under rules that applied before a change */
 } lz_entry;
+
+/* A response to an own request not known yet: asked on a full device whose
+ * home_requested has not arrived. */
+typedef struct {
+    uint8_t id[16]; /* the request */
+    uint64_t at;
+    uint8_t kind;
+    lz_reason reason;
+} lz_held_response;
 
 typedef struct {
     uint8_t id[16];
@@ -135,6 +145,8 @@ typedef struct {
     uint8_t ended;
     lz_ledger incoming;
     lz_ledger outgoing;
+    lz_held_response held_resp[LZ_MAX_HELD];
+    uint8_t nheld_resp;
     lz_seen_entry seen[LZ_MAX_SEEN];
     uint8_t seen_n;
     uint64_t seen_floor;

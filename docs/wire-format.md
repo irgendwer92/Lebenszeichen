@@ -193,6 +193,10 @@ Otherwise the request is accepted and counted. A reported response does not clos
 
 **Answers that arrive late.** Another own device (a full device or the satellite) can answer the open request while this device is offline; its note (`responded`, `sat_answered`, `home_responded`) may then arrive after the contact's next request. A request discarded only because of condition 1 is therefore kept (at most 4 per contact, until it expires). When a manual answer to the open request arrives from an own device, every kept request is checked again as of its own sending time: the earlier request counts as open only if its manual answer came after that time, and conditions 2 and 3 count only answers and requests up to it. A kept request that passes is accepted then, as if it had just arrived. (Found on the ESP32-C6 on 2026-11-30.)
 
+The other direction works the same way: a `response` to a request this device does not know yet (asked on another own device whose `requested`, `sat_asked` or `home_requested` has not arrived) is kept (at most 4 per contact, until it could no longer count) and accepted when the note about the request arrives.
+
+**Rules that change.** A request that expired under the rules that applied until a change stays closed, even if the new expiry time is longer; expiry is otherwise calculated from the current rules. (Found on the ESP32-C6 on 2026-11-30: an expiry set from 3 minutes back to 24 hours reopened a request that had expired.)
+
 The time of a request is its sending time, but at most the recipient's own clock time at reception. Expiry time and weekly limit are calculated from this time so that both sides count the same moment, even if delivery was delayed. A request that arrives only after its expiry time is discarded and not counted.
 
 A response is valid if it was sent while the request had not yet expired, even if it arrives later. For each request, the requester accepts at most one reported and one manual response; after a manual one, no reported one is accepted any more.

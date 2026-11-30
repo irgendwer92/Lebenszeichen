@@ -881,6 +881,9 @@ fn receive_sync(
             SyncEvent::Responded {
                 contact, released, ..
             } => released_notices(device, contact, released),
+            SyncEvent::Requested {
+                contact, responses, ..
+            } => response_notices(device, contact, responses),
             SyncEvent::FromSatellite(event) => channel_released(device, event),
             _ => Vec::new(),
         };
@@ -971,11 +974,35 @@ fn released_notices(
         .collect()
 }
 
+/// Responses that came before the note of their request (`Ledger::
+/// hold_response`), accepted now: announced as they would have been.
+fn response_notices(
+    device: &Device,
+    contact: &MailboxId,
+    responses: &[(lz_core::wire::ResponseKind, u64)],
+) -> Vec<Notice> {
+    let name = device
+        .contact_by_mailbox(contact)
+        .map(|c| c.name.clone())
+        .unwrap_or_default();
+    responses
+        .iter()
+        .map(|(kind, at)| Notice::Response {
+            name: name.clone(),
+            kind: kind.clone(),
+            at: *at,
+        })
+        .collect()
+}
+
 fn channel_released(device: &Device, event: &ChannelEvent) -> Vec<Notice> {
     match event {
         ChannelEvent::Answered {
             contact, released, ..
         } => released_notices(device, contact, released),
+        ChannelEvent::Asked {
+            contact, responses, ..
+        } => response_notices(device, contact, responses),
         _ => Vec::new(),
     }
 }

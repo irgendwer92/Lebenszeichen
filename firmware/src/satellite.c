@@ -412,10 +412,40 @@ static int accept_request(lz_contact *c, const uint8_t id[16], uint64_t at, uint
     return 1;
 }
 
-static int accept_response(lz_contact *c, const uint8_t request[16], uint8_t kind, uint64_t at)
+static void hold_response(lz_contact *c, const uint8_t request[16], uint8_t kind,
+                          const lz_reason *reason, uint64_t at)
+{
+    uint8_t i;
+    lz_held_response *h;
+    for (i = 0; i < c->nheld_resp; i++) {
+        h = &c->held_resp[i];
+        if (memcmp(h->id, request, 16) == 0 && (h->kind == LZ_KIND_REPORTED) == (kind == LZ_KIND_REPORTED)) {
+            return;
+        }
+    }
+    if (c->nheld_resp == LZ_MAX_HELD) {
+        memmove(&c->held_resp[0], &c->held_resp[1], (LZ_MAX_HELD - 1) * sizeof c->held_resp[0]);
+        c->nheld_resp--;
+    }
+    h = &c->held_resp[c->nheld_resp++];
+    memset(h, 0, sizeof *h);
+    memcpy(h->id, request, 16);
+    h->at = at;
+    h->kind = kind;
+    if (kind == LZ_KIND_REPORTED && reason) h->reason = *reason;
+}
+
+static int accept_response(lz_contact *c, const uint8_t request[16], uint8_t kind,
+                           const lz_reason *reason, uint64_t at)
 {
     /* Valid if sent while the request was current, even if late. */
     int i = lz_ledger_current(&c->outgoing, request, &c->peer_rules, at);
+    if (i < 0 && lz_ledger_find(&c->outgoing, request) < 0) {
+        /* Perhaps asked on a full device whose note has not arrived yet;
+         * see LZ_T_HOME_REQUESTED. */
+        hold_response(c, request, kind, reason, at);
+        return 0;
+    }
     if (i < 0 || c->outgoing.e[i].answered) return 0;
     if (kind == LZ_KIND_MANUAL) {
         lz_ledger_answer(&c->outgoing, request, at);
@@ -424,6 +454,23 @@ static int accept_response(lz_contact *c, const uint8_t request[16], uint8_t kin
         c->outgoing.e[i].reported = 1;
     }
     return 1;
+}
+
+static void show_answer(lz_ctx *ctx, int ci, uint8_t kind, const lz_reason *reason, uint64_t at)
+{
+    lz_contact *c = &ctx->contacts[ci];
+    lz_event *e;
+    c->answer_shown = 1;
+    c->answer_kind = kind;
+    memset(&c->answer_reason, 0, sizeof c->answer_reason);
+    if (kind == LZ_KIND_REPORTED) c->answer_reason = *reason;
+    c->answer_at = at;
+    c->answer_until = lz_sat_add(ctx->now, LZ_ANSWER_SHOWN_SECS);
+    lz_event_push(ctx, LZ_EV_ANSWER, ci);
+    e = lz_event_last(ctx);
+    e->kind = kind;
+    e->reason = c->answer_reason;
+    e->at = at;
 }
 
 void lz_sat_receive_contact(lz_ctx *ctx, int ci, const uint8_t *env, size_t len)
@@ -448,6 +495,7 @@ void lz_sat_receive_contact(lz_ctx *ctx, int ci, const uint8_t *env, size_t len)
         s.at = m.sent_at;
         memcpy(s.id, m.id, 16);
         if (lz_stamp_cmp(&s, &c->peer_rules_stamp) > 0) {
+            lz_ledger_close_expired(&c->outgoing, &c->peer_rules, now);
             c->peer_rules = m.u.rules;
             c->peer_rules_stamp = s;
         }
@@ -457,18 +505,9 @@ void lz_sat_receive_contact(lz_ctx *ctx, int ci, const uint8_t *env, size_t len)
         accept_request(c, m.id, at, now);
         break;
     case LZ_T_RESPONSE:
-        if (accept_response(c, m.u.response.request, m.u.response.kind, at)) {
-            lz_event *e;
-            c->answer_shown = 1;
-            c->answer_kind = m.u.response.kind;
-            c->answer_reason = m.u.response.reason;
-            c->answer_at = at;
-            c->answer_until = lz_sat_add(now, LZ_ANSWER_SHOWN_SECS);
-            lz_event_push(ctx, LZ_EV_ANSWER, ci);
-            e = lz_event_last(ctx);
-            e->kind = m.u.response.kind;
-            e->reason = m.u.response.reason;
-            e->at = at;
+        if (accept_response(c, m.u.response.request, m.u.response.kind, &m.u.response.reason,
+                            at)) {
+            show_answer(ctx, ci, m.u.response.kind, &m.u.response.reason, at);
         }
         break;
     case LZ_T_END:
@@ -601,10 +640,12 @@ static void apply_part(lz_ctx *ctx, const lz_message *m)
         lz_contact *c = &ctx->contacts[ci];
         c->name = rec.name;
         if (lz_stamp_cmp(&rec.own_rules_stamp, &c->own_rules_stamp) > 0) {
+            lz_ledger_close_expired(&c->incoming, &c->own_rules, ctx->now);
             c->own_rules = rec.own_rules;
             c->own_rules_stamp = rec.own_rules_stamp;
         }
         if (lz_stamp_cmp(&rec.peer_rules_stamp, &c->peer_rules_stamp) > 0) {
+            lz_ledger_close_expired(&c->outgoing, &c->peer_rules, ctx->now);
             c->peer_rules = rec.peer_rules;
             c->peer_rules_stamp = rec.peer_rules_stamp;
         }
@@ -642,12 +683,13 @@ static void apply_down(lz_ctx *ctx, const lz_message *m, const uint8_t *plain)
     lz_stamp stamp;
     const uint8_t *contact = down_contact(m);
     lz_contact *c = NULL;
+    int ci = -1;
     stamp.at = m->sent_at;
     memcpy(stamp.id, m->id, 16);
     ctx->dirty = 1;
     ctx->view_dirty = 1;
     if (contact && m->type != LZ_T_HOME_CONTACT_PART) {
-        int ci = lz_sat_contact_index(ctx, contact);
+        ci = lz_sat_contact_index(ctx, contact);
         if (ci < 0) {
             if (plain) park(ctx, plain);
             return;
@@ -687,9 +729,33 @@ static void apply_down(lz_ctx *ctx, const lz_message *m, const uint8_t *plain)
             lz_ledger_record(&c->outgoing, m->u.requested.request,
                              lz_min64(m->u.requested.at, ctx->now));
         }
+        {
+            /* Responses that came before this note, the reported one
+             * first, as in lz-core. */
+            int pass;
+            for (pass = 0; pass < 2; pass++) {
+                uint8_t i = 0;
+                while (i < c->nheld_resp) {
+                    lz_held_response h = c->held_resp[i];
+                    int reported = h.kind == LZ_KIND_REPORTED;
+                    if (memcmp(h.id, m->u.requested.request, 16) != 0 || reported != (pass == 0)) {
+                        i++;
+                        continue;
+                    }
+                    memmove(&c->held_resp[i], &c->held_resp[i + 1],
+                            (size_t)(c->nheld_resp - i - 1) * sizeof c->held_resp[0]);
+                    c->nheld_resp--;
+                    memset(&c->held_resp[c->nheld_resp], 0, sizeof c->held_resp[0]);
+                    if (accept_response(c, h.id, h.kind, &h.reason, h.at)) {
+                        show_answer(ctx, ci, h.kind, &h.reason, h.at);
+                    }
+                }
+            }
+        }
         break;
     case LZ_T_HOME_RULES:
         if (lz_stamp_cmp(&stamp, &c->own_rules_stamp) > 0) {
+            lz_ledger_close_expired(&c->incoming, &c->own_rules, ctx->now);
             c->own_rules = m->u.rules_set.rules;
             c->own_rules_stamp = stamp;
         }

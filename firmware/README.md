@@ -179,16 +179,16 @@ tuple).
 
 Defaults in `include/lz/config.h`: 16 contacts, 3 relays, 16 requests per
 contact and direction, 24 remembered identifiers per contact and 64 for the
-channel, 16 outbox entries, 8 parked messages, 2 transfers, 4 held requests per contact and direction.
+channel, 16 outbox entries, 8 parked messages, 2 transfers, 4 held requests per contact and direction, 4 held responses per contact.
 
-Measured with the defaults (2026-11-26; context and blob with held requests, 2026-11-30):
+Measured with the defaults (2026-11-26; context and blob with held requests and responses, 2026-11-30):
 
 | | ESP32-C6 (riscv32-esp-elf-gcc, `-Os`, rv32imac) | x86-64 host (`-Os`) |
 |---|---|---|
 | Code (`.text`, everything incl. TweetNaCl and SHA-256) | 41.4 KB | 52.5 KB |
-| `sizeof(lz_ctx)` | 60,736 B | 60,752 B |
+| `sizeof(lz_ctx)` | 67,008 B | 67,024 B |
 | Largest stack frames | `lz_install` 2.2 KB, `lz_tweetnacl_scalarmult` 1.7 KB, `apply_part` 1.0 KB | |
-| Persisted blob | at most 51.8 KB (`lz_save_max()`); a typical state of two contacts about 3 KB | |
+| Persisted blob | at most 58.1 KB (`lz_save_max()`); a typical state of two contacts about 3 KB | |
 
 The context is mostly contacts (2.6 KB each); fewer contacts shrink it
 linearly. The adapter's task needs about 6 KB of stack for the core

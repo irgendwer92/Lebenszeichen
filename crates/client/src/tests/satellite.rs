@@ -201,6 +201,67 @@ async fn a_request_after_an_answer_on_the_satellite_reaches_a_phone_that_was_off
 }
 
 #[tokio::test]
+async fn an_answer_to_the_satellites_ask_reaches_a_phone_that_was_offline() {
+    // Found on the ESP32-C6 (2026-11-30): the phone reads the contact's
+    // answer before the channel tells it the satellite asked; it must not
+    // drop the answer and keep the ask open for a day.
+    let world = World::new();
+    let (mut phone, mut bert) = paired(&world).await;
+    let mut satellite = satellite_of(&world, &mut phone).await;
+    phone
+        .ctx
+        .set_satellite_contact("Flur", "Bert", None, Some(1))
+        .await
+        .unwrap();
+    satellite.poll().await;
+    satellite.ask(1).unwrap();
+    satellite.poll().await;
+    bert.sync().await;
+    world.advance(MINUTE);
+    bert.ctx.respond("Anna").await.unwrap();
+
+    let notices = phone.sync().await;
+    let responses = notices
+        .iter()
+        .filter(|n| matches!(n, Notice::Response { name, .. } if name == "Bert"))
+        .count();
+    assert_eq!(responses, 1, "{notices:?}");
+    let now = world.now();
+    let rules_interval = u64::from(Rules::DEFAULT.min_interval_minutes) * 60;
+    assert_eq!(
+        phone.contact("Bert").state.next_request_at(now),
+        now + rules_interval
+    );
+}
+
+#[tokio::test]
+async fn a_request_that_expired_stays_closed_when_the_expiry_grows() {
+    let world = World::new();
+    let (mut phone, mut bert) = paired(&world).await;
+    let mut satellite = satellite_of(&world, &mut phone).await;
+    phone.ctx.rules("Bert", None, Some(3), None).await.unwrap();
+    satellite.poll().await;
+    bert.sync().await;
+    bert.ctx.request("Anna").await.unwrap();
+    satellite.poll().await;
+    phone.sync().await;
+    assert_eq!(satellite.state().open_requests(world.now()), ["Bert"]);
+    world.advance(5 * MINUTE);
+    satellite.poll().await;
+    assert!(satellite.state().open_requests(world.now()).is_empty());
+
+    phone
+        .ctx
+        .rules("Bert", None, Some(Rules::DEFAULT.expiry_minutes), None)
+        .await
+        .unwrap();
+    satellite.poll().await;
+    let now = world.now();
+    assert!(satellite.state().open_requests(now).is_empty());
+    assert_eq!(phone.contact("Bert").state.open_request(now), None);
+}
+
+#[tokio::test]
 async fn requests_made_elsewhere_reach_the_satellite() {
     let world = World::new();
     let (mut phone, mut bert) = paired(&world).await;

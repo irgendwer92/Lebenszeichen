@@ -110,7 +110,7 @@ static void round_trip_and_damage(void)
     }
     /* With the hash fixed up: limits and indices are still checked. */
     memcpy(bad, blob, len);
-    bad[4] = 3;
+    bad[4] = 4;
     fix_hash(bad, len);
     CHECK(lz_load(&other, bad, len) == LZ_E_VERSION);
     memcpy(bad, blob, len);

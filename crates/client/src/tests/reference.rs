@@ -237,6 +237,7 @@ fn contact_from(own_mailbox: MailboxId, record: ContactRecord) -> SatContact {
             at,
             answered_at: Some(at),
             reported: None,
+            expired: false,
         });
     }
     state.outgoing.last_answer = record.last_answer;
@@ -458,7 +459,7 @@ impl SatState {
                 let i = self.index_of(&r.contact).expect("checked");
                 if !self.contacts[i]
                     .state
-                    .apply_own_rules(r.rules, stamp.stamp())
+                    .apply_own_rules(r.rules, stamp.stamp(), now)
                 {
                     return vec![Did::Dropped("outdated")];
                 }
@@ -568,7 +569,7 @@ impl SatState {
                 contact.name = record.name.as_str().to_owned();
                 contact
                     .state
-                    .apply_own_rules(record.own_rules, record.own_rules_stamp);
+                    .apply_own_rules(record.own_rules, record.own_rules_stamp, now);
                 if record.peer_rules_stamp > contact.state.peer_rules_stamp {
                     contact.state.peer_rules = record.peer_rules;
                     contact.state.peer_rules_stamp = record.peer_rules_stamp;
