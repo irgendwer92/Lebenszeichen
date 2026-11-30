@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::crypto;
 use crate::pairing::{Contact, PairingState, Revealed, check_time, new_message};
-use crate::rules::Ledger;
+use crate::rules::{HeldResponse, Ledger};
 use crate::wire::{
     Body, ENVELOPE_LEN, Message, MessageId, REPLAY_MEMORY_SECS, Reason, Response, ResponseKind,
     Rules, Stamp,
@@ -240,6 +240,7 @@ impl ContactState {
         rng: &mut impl CryptoRngCore,
     ) -> Result<[u8; ENVELOPE_LEN], Error> {
         self.check_active()?;
+        self.incoming.close_expired(&self.own_rules, now);
         self.own_rules = rules;
         self.announce_rules(now, rng)
     }
@@ -400,6 +401,7 @@ impl ContactState {
                 if stamp <= self.peer_rules_stamp {
                     return Ok(Event::Ignored(Ignored::Outdated));
                 }
+                self.outgoing.close_expired(&self.peer_rules, now);
                 self.peer_rules = rules;
                 self.peer_rules_stamp = stamp;
                 Event::Rules(rules)
@@ -419,17 +421,35 @@ impl ContactState {
             | Body::ContactPart(_)
             | Body::ContactRemoved(_)
             | Body::StateShared(_)
-            | Body::StateCleared => Event::Ignored(Ignored::NotExpected),
+            | Body::StateCleared
+            | Body::SatellitePart(_)
+            | Body::SatelliteSettings(_)
+            | Body::SatelliteContactSettings(_) => Event::Ignored(Ignored::NotExpected),
+            // Nor do messages of a satellite channel.
+            Body::SatAnswered(_)
+            | Body::SatAsked(_)
+            | Body::SatStateShared(_)
+            | Body::SatStateCleared
+            | Body::HomeContactPart(_)
+            | Body::HomeResponded(_)
+            | Body::HomeRequested(_)
+            | Body::HomeRules(_)
+            | Body::HomeContactSettings(_)
+            | Body::HomeSettings(_)
+            | Body::HomeStateShared(_)
+            | Body::HomeStateCleared
+            | Body::HomeSendToken(_) => Event::Ignored(Ignored::NotExpected),
             Body::Unknown(_) => Event::Ignored(Ignored::UnknownType),
         })
     }
 
     /// Applies own rules set on another device, if they are newer than the
     /// last applied ones. Returns whether they were applied.
-    pub fn apply_own_rules(&mut self, rules: Rules, stamp: Stamp) -> bool {
+    pub fn apply_own_rules(&mut self, rules: Rules, stamp: Stamp, now: u64) -> bool {
         if stamp <= self.own_rules_stamp {
             return false;
         }
+        self.incoming.close_expired(&self.own_rules, now);
         self.own_rules = rules;
         self.own_rules_stamp = stamp;
         true
@@ -437,11 +457,26 @@ impl ContactState {
 
     /// Records a request another own device sent to this contact, so that
     /// its response is accepted here too.
-    pub fn apply_requested(&mut self, request: MessageId, at: u64, now: u64) {
+    ///
+    /// Returns the responses to it that arrived before this note and were
+    /// kept (`Ledger::hold_response`), now accepted, as `Event::Response`.
+    pub fn apply_requested(&mut self, request: MessageId, at: u64, now: u64) -> Vec<Event> {
         self.outgoing.prune(&self.peer_rules, now);
         if !self.outgoing.entries.iter().any(|e| e.id == request) {
             self.outgoing.record(request, at);
         }
+        self.outgoing
+            .take_responses(&request)
+            .into_iter()
+            .map(|h| {
+                let kind = match h.reported {
+                    Some(reason) => ResponseKind::Reported(reason),
+                    None => ResponseKind::Manual,
+                };
+                self.accept_response(Response { request, kind }, h.at)
+            })
+            .filter(|e| matches!(e, Event::Response { .. }))
+            .collect()
     }
 
     /// Records a response another own device sent at `at`, as if this device
@@ -450,13 +485,24 @@ impl ContactState {
     /// If the request has not arrived here yet, it is recorded with the time
     /// of the response, so that it is not shown as open when it arrives; see
     /// [`Self::receive`].
-    pub fn apply_responded(&mut self, request: &MessageId, kind: &ResponseKind, at: u64) {
+    ///
+    /// Returns the requests accepted after all: ones discarded here because
+    /// this request was open, sent after it was answered.
+    pub fn apply_responded(
+        &mut self,
+        request: &MessageId,
+        kind: &ResponseKind,
+        at: u64,
+        now: u64,
+    ) -> Vec<MessageId> {
         if !self.incoming.entries.iter().any(|e| &e.id == request) {
             self.incoming.record(*request, at);
         }
         match kind {
             ResponseKind::Manual => {
-                self.incoming.answer(request, at);
+                if self.incoming.answer(request, at) {
+                    return self.incoming.release(&self.own_rules, now);
+                }
             }
             ResponseKind::Reported(reason) => {
                 if let Some(entry) = self
@@ -469,6 +515,7 @@ impl ContactState {
                 }
             }
         }
+        Vec::new()
     }
 
     /// Handles an envelope that is not in the ordinary form for this contact.
@@ -537,6 +584,11 @@ impl ContactState {
         }
         self.incoming.prune(&rules, now);
         if self.incoming.next_allowed(&rules, now) > now {
+            if self.incoming.open(&rules, now).is_some() {
+                // The open one may have been answered on another own
+                // device before this one was sent; see `apply_responded`.
+                self.incoming.hold(id, at);
+            }
             return Event::Ignored(Ignored::RuleViolation);
         }
         if at.saturating_add(u64::from(rules.expiry_minutes) * 60) <= now {
@@ -553,6 +605,23 @@ impl ContactState {
             .outgoing
             .current_mut(&response.request, &self.peer_rules, at)
         else {
+            if !self
+                .outgoing
+                .entries
+                .iter()
+                .any(|e| e.id == response.request)
+            {
+                // Perhaps asked on another own device whose note has not
+                // arrived yet; see `apply_requested`.
+                self.outgoing.hold_response(HeldResponse {
+                    request: response.request,
+                    at,
+                    reported: match &response.kind {
+                        ResponseKind::Reported(reason) => Some(*reason),
+                        ResponseKind::Manual => None,
+                    },
+                });
+            }
             return Event::Ignored(Ignored::UnknownRequest);
         };
         if entry.answered_at.is_some() {
