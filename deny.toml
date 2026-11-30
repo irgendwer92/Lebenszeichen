@@ -14,6 +14,14 @@ targets = [
 
 [advisories]
 version = 2
+ignore = [
+    # curve25519-dalek (through crypto_box 0.9): wrong results in the
+    # AVX-512 backend only. In 4.x that backend is built only with a nightly
+    # compiler; every build here uses stable Rust, so the serial or AVX2
+    # backend runs, which the advisory names as unaffected. Drop this when
+    # crypto_box moves to a fixed curve25519-dalek.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly; all builds use stable" },
+]
 
 [licenses]
 version = 2
