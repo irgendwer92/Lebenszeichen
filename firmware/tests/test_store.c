@@ -141,4 +141,32 @@ static void round_trip_and_damage(void)
     CHECK(lz_save_buf(&other, again, sizeof again, &len2) == LZ_E_ARG);
 }
 
-void suite_store(void) { round_trip_and_damage(); }
+static void wifi_changes_and_is_stored(void)
+{
+    scen *s = &S;
+    static uint8_t blob[100000];
+    size_t len;
+    const uint8_t *name, *pw;
+    size_t nl, pl;
+    static lz_ctx other;
+    scen_init(s, 1, NULL);
+    CHECK(lz_set_wifi(&s->ctx, (const uint8_t *)"Neu", 3, (const uint8_t *)"pass word", 9) == LZ_OK);
+    CHECK(lz_set_wifi(&s->ctx, (const uint8_t *)"\xff", 1, (const uint8_t *)"", 0) == LZ_E_ARG);
+    {
+        uint8_t long_name[33];
+        memset(long_name, 'a', sizeof long_name);
+        CHECK(lz_set_wifi(&s->ctx, long_name, 33, (const uint8_t *)"", 0) == LZ_E_ARG);
+    }
+    CHECK(lz_save_buf(&s->ctx, blob, sizeof blob, &len) == LZ_OK);
+    lz_init(&other, &s->ctx.pf);
+    CHECK(lz_load(&other, blob, len) == LZ_OK);
+    lz_wifi(&other, &name, &nl, &pw, &pl);
+    CHECK(nl == 3 && memcmp(name, "Neu", 3) == 0);
+    CHECK(pl == 9 && memcmp(pw, "pass word", 9) == 0);
+}
+
+void suite_store(void)
+{
+    round_trip_and_damage();
+    wifi_changes_and_is_stored();
+}

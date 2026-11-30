@@ -32,6 +32,7 @@ typedef struct {
     uint8_t time;       /* the clock is set (NTP) */
     uint8_t relays;     /* relays the setup uses */
     uint8_t connected;  /* of them with an open WebSocket */
+    uint8_t wifi_reason; /* the last WiFi disconnect reason (wifi_err_reason_t), 0 if none */
 } lz_esp_status;
 
 /* Called in the Lebenszeichen task. ctx is valid only during the call and
@@ -66,6 +67,41 @@ esp_err_t lz_esp_start(const lz_esp_hooks *hooks);
 void lz_esp_press(void);
 void lz_esp_long_press(void);
 void lz_esp_ask(uint8_t button);
+
+/* For the setup over BLE: the stored reader identifier (ESP_OK), and a new
+ * WiFi stored into the state (before lz_esp_start). */
+esp_err_t lz_esp_stored_reader(uint8_t reader[16]);
+esp_err_t lz_esp_set_wifi(const uint8_t *name, size_t name_len, const uint8_t *password,
+                          size_t password_len);
+/* Called in the Lebenszeichen task after the hooks' status, for the BLE
+ * setup to report progress; NULL to stop. */
+void lz_esp_observe_status(void (*fn)(const lz_esp_status *st));
+
+/* Setup over BLE (wire-format.md, "Setup over BLE"). Starts advertising and
+ * returns; the session runs in its own task. A setup or new WiFi is stored
+ * and lz_esp_start(hooks) is called; once the relay is reached, or the
+ * setup failed, the chip restarts. ui is called from that task. */
+typedef struct {
+    void *user;
+    void (*advertising)(void *user, const char *name); /* waiting for a phone */
+    void (*connected)(void *user);                     /* a phone connected */
+    void (*code)(void *user, const char *code);        /* compare, then press */
+    void (*progress)(void *user, int what, int detail); /* LZ_ESP_BLE_* */
+} lz_esp_ble_ui;
+
+enum {
+    LZ_ESP_BLE_PRESSED = 1,  /* the press is sent; detail: the phone confirmed too */
+    LZ_ESP_BLE_CONFIRMED,    /* the phone confirmed; detail: the button was pressed too */
+    LZ_ESP_BLE_RECEIVING,    /* parts of the setup arrive */
+    LZ_ESP_BLE_STORED,
+    LZ_ESP_BLE_WIFI,         /* WiFi connected */
+    LZ_ESP_BLE_DONE,         /* relay reached; restarting */
+    LZ_ESP_BLE_FAILED        /* detail: the status step that failed */
+};
+
+esp_err_t lz_esp_ble_setup(int installed, const lz_esp_hooks *hooks, const lz_esp_ble_ui *ui);
+/* The button, while setup mode runs. */
+void lz_esp_ble_press(void);
 
 /* Setup over USB serial (USB-Serial-JTAG), for development until BLE:
  * reads the hex that `lz satellite add` prints and, once input pauses for

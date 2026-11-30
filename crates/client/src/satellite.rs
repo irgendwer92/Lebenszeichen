@@ -94,6 +94,27 @@ fn paired_contacts(device: &Device) -> Vec<(MailboxId, String, RelayUrl, Token)>
 }
 
 impl<R: Relay> Ctx<R> {
+    /// Checks the name and WiFi of a new satellite, as `add_satellite`
+    /// does first: for the setup over BLE, before the radio work starts.
+    pub fn check_new_satellite(
+        &self,
+        name: &str,
+        wifi_name: &str,
+        wifi_password: &str,
+    ) -> Result<(String, (WifiName, WifiPassword))> {
+        let t = self.texts();
+        let name = device_name(t, name)?;
+        let wifi = check_wifi(t, wifi_name, wifi_password)?;
+        let device = self.load()?;
+        let taken = device.satellites.iter().any(|s| s.name == name)
+            || device.devices.iter().any(|d| d.name == name)
+            || device.name.as_deref() == Some(name.as_str());
+        if taken {
+            return Err(fail!(t, "error-satellite-exists", name = &name));
+        }
+        Ok((name, wifi))
+    }
+
     /// Sets up a satellite named `name` with reader `reader` (drawn if
     /// `None`) and returns its setup. Refuses a relay for the channel
     /// without `reader_tokens` and more than 3 relays (decision 9);
@@ -107,17 +128,8 @@ impl<R: Relay> Ctx<R> {
         wifi_password: &str,
     ) -> Result<SatelliteSetup> {
         let t = self.texts();
-        let name = device_name(t, name)?;
-        let wifi = WifiName::new(wifi_name)
-            .and_then(|n| WifiPassword::new(wifi_password).map(|p| (n, p)))
-            .map_err(|_| fail!(t, "error-satellite-wifi"))?;
+        let (name, wifi) = self.check_new_satellite(name, wifi_name, wifi_password)?;
         let device = self.load()?;
-        let taken = device.satellites.iter().any(|s| s.name == name)
-            || device.devices.iter().any(|d| d.name == name)
-            || device.name.as_deref() == Some(name.as_str());
-        if taken {
-            return Err(fail!(t, "error-satellite-exists", name = &name));
-        }
         let reader = reader.unwrap_or_else(|| {
             let mut reader = [0; 16];
             OsRng.fill_bytes(&mut reader);
@@ -919,6 +931,17 @@ impl<R: Relay> Ctx<R> {
 /// Reads a reader identifier in hex, for `lz satellite add --reader`.
 pub fn reader_from_hex(t: crate::i18n::Texts, text: &str) -> Result<ReaderId> {
     from_hex(text.trim()).ok_or_else(|| fail!(t, "error-satellite-reader"))
+}
+
+/// Checks a WiFi name and password as a satellite takes them.
+pub fn check_wifi(
+    t: crate::i18n::Texts,
+    wifi_name: &str,
+    wifi_password: &str,
+) -> Result<(WifiName, WifiPassword)> {
+    WifiName::new(wifi_name)
+        .and_then(|n| WifiPassword::new(wifi_password).map(|p| (n, p)))
+        .map_err(|_| fail!(t, "error-satellite-wifi"))
 }
 
 /// The setup as hex lines of 64 digits, for a serial console.

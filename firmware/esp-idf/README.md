@@ -49,10 +49,27 @@ CI builds the same and keeps the whole flash image as the artifact
 `lz-satellite-c6` (`lz-satellite-c6-full.bin`, to be written at `0x0`:
 `esptool --chip esp32c6 write-flash 0x0 lz-satellite-c6-full.bin`).
 
-## Setup (USB serial, until BLE)
+## Setup over Bluetooth (Android app)
 
-A satellite without a state shows "Setup" and a purple light, and waits
-for the setup on its USB serial port. On a full device with `lz`:
+A satellite without a state shows "Setup", its name ("Lebenszeichen
+911A") and a purple light. In the Android app: Devices → "Add satellite",
+enter its name and the WiFi (2.4 GHz only), "Search", pick it. Both show
+the same six-digit code: tap "Same code" on the phone and press the
+satellite's answer button; only then does the phone register it and send
+the setup, encrypted. The app shows "Stored", "WiFi connected" and "Relay
+reached"; a satellite that does not get there is removed again, with the
+reason (wrong password, network not found, relay not reached).
+
+**New WiFi** for an installed satellite: hold the answer button while
+plugging it in and release it after 2–10 seconds ("Release: setup"); it
+shows "New WiFi". In the app: the satellite's settings → "Change WiFi".
+Keys and contacts stay. Held for 10 seconds, the satellite resets
+instead and starts over as a new one.
+
+## Setup over USB serial
+
+A satellite without a state also waits for the setup on its USB serial
+port. On a full device with `lz`:
 
 ```sh
 stty -F /dev/ttyACM0 raw -echo

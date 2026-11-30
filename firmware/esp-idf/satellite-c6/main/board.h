@@ -23,5 +23,7 @@ int board_answer_held(void);
 /* Starts the button task: short press, long press (1.5 s), ask. on_any is
  * called on every press first (wakes the display). */
 void board_buttons_start(void (*on_any)(void));
+/* In setup mode a press confirms the BLE check code; nothing else acts. */
+extern volatile int board_setup_mode;
 
 #endif

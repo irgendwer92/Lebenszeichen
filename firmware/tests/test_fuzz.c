@@ -6,6 +6,7 @@
  */
 #include <stdlib.h>
 
+#include "lz/ble.h"
 #include "scen.h"
 
 void store_rich_state(scen *s);
@@ -216,6 +217,118 @@ static void blobs(void)
     }
 }
 
+static int fuzz_random(void *user, uint8_t *buf, size_t len)
+{
+    (void)user;
+    t_rng_fill(&R, buf, len);
+    return 0;
+}
+
+static void sha_label(uint8_t out[32], const char *label, const uint8_t *const *parts, int n)
+{
+    lz_sha256_state h;
+    int i;
+    lz_sha256_init(&h);
+    lz_sha256_update(&h, (const uint8_t *)label, strlen(label));
+    for (i = 0; i < n; i++) lz_sha256_update(&h, parts[i], 32);
+    lz_sha256_final(&h, out);
+}
+
+/* The satellite's BLE side: random and mutated messages in every state,
+ * and well-sealed inner messages with mutated content, as a phone that
+ * knows the key could send them. */
+static void ble(void)
+{
+    static uint8_t setup[LZ_BLE_SETUP_PART * LZ_BLE_MAX_PARTS];
+    lz_platform pf;
+    int round;
+    memset(&pf, 0, sizeof pf);
+    pf.random = fuzz_random;
+    for (round = 0; round < 300; round++) {
+        lz_ble b;
+        lz_ble_reasm rx;
+        uint8_t sk[32], pk[32], p[32], key[32], shared[32], m[LZ_BLE_MAX_MESSAGE];
+        uint8_t inner[300], n[24];
+        const uint8_t *parts[5];
+        size_t len, i;
+        uint64_t count = 0;
+        int ev, installed = (int)rnd(2), stop = (int)rnd(3);
+        uint8_t reader[16] = {0};
+        CHECK(lz_ble_init(&b, &pf, reader, installed, setup, sizeof setup) == LZ_OK);
+        /* Fragments. */
+        memset(&rx, 0, sizeof rx);
+        for (i = 0; i < 20; i++) {
+            const uint8_t *msg;
+            size_t mlen;
+            len = rnd(40);
+            t_rng_fill(&R, m, len);
+            if (len) m[0] = (uint8_t)rnd(3);
+            (void)lz_ble_reasm_push(&rx, m, len, &msg, &mlen);
+        }
+        t_rng_fill(&R, sk, 32);
+        t_rng_fill(&R, p, 32);
+        lz_scalarmult_base(pk, sk);
+        if (stop == 0) {
+            len = 1 + rnd(80);
+            t_rng_fill(&R, m, len);
+            (void)lz_ble_receive(&b, m, len, &ev);
+            lz_ble_wipe(&b);
+            continue;
+        }
+        m[0] = 0x01;
+        parts[0] = pk;
+        parts[1] = p;
+        sha_label(m + 1, "lebenszeichen-ble-v1-commit", parts, 2);
+        CHECK(lz_ble_receive(&b, m, 33, &ev) == LZ_OK);
+        CHECK(lz_scalarmult(shared, sk, b.out + 1) == 0);
+        parts[0] = shared;
+        parts[1] = pk;
+        parts[2] = b.out + 1;
+        parts[3] = p;
+        parts[4] = b.out + 33;
+        sha_label(key, "lebenszeichen-ble-v1-key", parts, 5);
+        if (stop == 1) {
+            len = 1 + rnd(80);
+            memcpy(m, (const uint8_t[]){0x03}, 1);
+            t_rng_fill(&R, m + 1, len - 1);
+            (void)lz_ble_receive(&b, m, len, &ev);
+            lz_ble_wipe(&b);
+            continue;
+        }
+        m[0] = 0x03;
+        memcpy(m + 1, pk, 32);
+        memcpy(m + 33, p, 32);
+        CHECK(lz_ble_receive(&b, m, 65, &ev) == LZ_OK);
+        CHECK_EQ(ev, LZ_BLE_EV_CODE);
+        if (rnd(2)) (void)lz_ble_press(&b);
+        for (i = 0; i < 30 && b.state != 3; i++) {
+            size_t ilen = 1 + rnd(260);
+            int k;
+            t_rng_fill(&R, inner, ilen);
+            inner[0] = (uint8_t)(0x20 + rnd(20));
+            if (inner[0] == 0x22 && ilen > 5) {
+                inner[1] = 0;
+                inner[2] = (uint8_t)rnd(3);
+                inner[3] = 0;
+                inner[4] = (uint8_t)rnd(4);
+            }
+            if (ilen > 256) ilen = 256;
+            memset(n, 0, sizeof n);
+            n[0] = 0x50;
+            for (k = 0; k < 8; k++) n[1 + k] = (uint8_t)(count >> (56 - 8 * k));
+            m[0] = 0x10;
+            CHECK(lz_secretbox_easy(m + 1, inner, ilen, n, key) == 0);
+            count++;
+            len = 1 + LZ_TAG_LEN + ilen;
+            if (rnd(10) == 0) m[1 + rnd((uint32_t)len - 1)] ^= 1;
+            if (lz_ble_receive(&b, m, len, &ev) == LZ_OK && ev == LZ_BLE_EV_SETUP) {
+                CHECK(b.setup_len <= sizeof setup);
+            }
+        }
+        lz_ble_wipe(&b);
+    }
+}
+
 void suite_fuzz(void)
 {
     t_rng_init(&R, (const uint8_t *)"fuzz", 4);
@@ -224,4 +337,5 @@ void suite_fuzz(void)
     frames();
     the_core();
     blobs();
+    ble();
 }

@@ -1329,7 +1329,10 @@ pub fn vectors(seed: &[u8]) -> serde_json::Value {
         })
         .collect();
 
+    let ble = ble_vectors(seed, &setup);
+
     json!({
+        "ble": ble,
         "contact": contact_vectors,
         "contact_secret_key": hex(&peer.to_bytes()),
         "seed": hex(seed),
@@ -1344,4 +1347,65 @@ pub fn vectors(seed: &[u8]) -> serde_json::Value {
             "due_at": t + u64::from(installed.settings.waiting_minutes) * 60,
         },
     })
+}
+
+/// Two BLE setup sessions (`wire-format.md`, "Setup over BLE"): one with a
+/// setup for a new satellite, one with a WiFi for an installed one. Each
+/// side draws from its own [`VectorRng`], so the C test replays the
+/// satellite's draws and must produce the same offer, code and sealed
+/// messages.
+fn ble_vectors(seed: &[u8], setup: &[u8]) -> serde_json::Value {
+    use lz_core::ble::{PhoneEvent, PhoneSession, SatEvent, SatSession, step};
+    use serde_json::json;
+
+    let session = |name: &str, installed: bool| {
+        let phone_seed = [seed, b"-ble-phone-", name.as_bytes()].concat();
+        let sat_seed = [seed, b"-ble-satellite-", name.as_bytes()].concat();
+        let mut phone_rng = VectorRng::new(&phone_seed);
+        let mut sat_rng = VectorRng::new(&sat_seed);
+        let reader = [0x5a; 16];
+        let (mut phone, commit) = PhoneSession::start(&mut phone_rng);
+        let mut sat = SatSession::new(&mut sat_rng, reader, installed);
+        let SatEvent::Offer(offer) = sat.receive(&commit).unwrap() else {
+            unreachable!()
+        };
+        let PhoneEvent::Offer { reveal, code, .. } = phone.receive(&offer).unwrap() else {
+            unreachable!()
+        };
+        let SatEvent::Code(sat_code) = sat.receive(&reveal).unwrap() else {
+            unreachable!()
+        };
+        assert_eq!(code, sat_code);
+        let confirmed = phone.confirm().unwrap();
+        sat.receive(&confirmed).unwrap();
+        let pressed = sat.press().unwrap();
+        phone.receive(&pressed).unwrap();
+        let payload = if installed {
+            vec![phone.wifi("Home", "correct horse").unwrap()]
+        } else {
+            phone.setup(setup).unwrap()
+        };
+        for m in &payload {
+            sat.receive(m).unwrap();
+        }
+        let stored = sat.status(step::STORED, 0).unwrap();
+        let failed = sat.status(step::WIFI_FAILED, 1).unwrap();
+        json!({
+            "name": name,
+            "phone_seed": hex(&phone_seed),
+            "satellite_seed": hex(&sat_seed),
+            "reader": hex(&reader),
+            "installed": installed,
+            "commit": hex(&commit),
+            "offer": hex(&offer),
+            "reveal": hex(&reveal),
+            "code": code,
+            "confirmed": hex(&confirmed),
+            "pressed": hex(&pressed),
+            "payload": payload.iter().map(|m| hex(m)).collect::<Vec<_>>(),
+            "status_stored": hex(&stored),
+            "status_wifi_failed": hex(&failed),
+        })
+    };
+    json!([session("setup", false), session("wifi", true)])
 }

@@ -453,6 +453,8 @@ tauri.core.invoke("platform").then((platform) => {
   isAndroid = platform === "android";
   // The ⚙ panel holds the language setting on both; the rest is Android's.
   $("device-android").hidden = !isAndroid;
+  $("satellite-add").hidden = !isAndroid;
+  $("satellite-add-note").hidden = isAndroid;
   $("autostart-row").hidden = isAndroid;
   if (!isAndroid) showAutostart();
   $("scan").hidden = !isAndroid;
@@ -1304,6 +1306,10 @@ function satelliteForm(device, sat) {
     }
   });
 
+  if (isAndroid) {
+    form.append(button(t("ui-ble-change-wifi"), async () => bleOpen(sat)));
+  }
+
   form.append(el("h3", "", t("ui-satellite-contacts-heading")));
   if (sat.contacts.length === 0) {
     form.append(el("p", "note", t("ui-satellite-no-contacts")));
@@ -1334,6 +1340,240 @@ function satelliteForm(device, sat) {
     form.append(box);
   }
   return form;
+}
+
+// ---------------------------------------------------------------- Satellite setup over Bluetooth (Android)
+
+$("satellite-add").addEventListener("click", () => bleOpen(null));
+
+// The Kotlin layer carries the bytes (`bleScan`, `bleConnect`, `bleWrite`,
+// `bleReceive`, `bleClose`), the core holds the session (`ble_*`); this
+// part only passes hex between them and shows the steps. One loop does all
+// the radio work, so writes never overlap: the code confirmation waits for
+// it in `bleConfirmWanted`.
+
+/// The satellite gives up after two minutes without progress; so does this side.
+const BLE_TIMEOUT_MS = 120000;
+/// `ble::reason` in the core.
+const BLE_CANCELLED = 1;
+const BLE_TIMEOUT = 3;
+/// The texts of the status steps (`ble::step`) the satellite reaches.
+const BLE_STEPS = { 1: "ui-ble-step-1", 2: "ui-ble-step-2", 3: "ui-ble-step-3" };
+
+let bleSession = null;
+
+/// The setup card: a heading, lines, and buttons.
+function bleScreen(heading, lines, ...buttons) {
+  const card = el("div", "card stack");
+  card.append(el("h3", "", heading));
+  for (const line of lines) card.append(typeof line === "string" ? el("p", "", line) : line);
+  if (buttons.length) {
+    const row = el("div", "row");
+    row.append(...buttons);
+    card.append(row);
+  }
+  const box = $("satellite-ble");
+  box.replaceChildren(card);
+  box.hidden = false;
+}
+
+function bleClosePanel() {
+  $("satellite-ble").hidden = true;
+  $("satellite-ble").replaceChildren();
+}
+
+/// A plain button that does not redraw the page (unlike `button`).
+function bleButton(text, onClick, className = "") {
+  const node = el("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+/// The form: a new satellite (no `sat`) or a new WiFi for `sat`.
+function bleOpen(sat) {
+  if (bleSession) return;
+  const form = el("form", "stack");
+  const input = (label, type, max) => {
+    const node = el("input");
+    node.type = type;
+    node.maxLength = max;
+    const wrap = el("label", "", label);
+    wrap.append(node);
+    form.append(wrap);
+    return node;
+  };
+  const name = sat ? null : input(t("ui-ble-name"), "text", 32);
+  if (name) name.required = true;
+  const wifiName = input(t("ui-ble-wifi-name"), "text", 32);
+  wifiName.required = true;
+  const wifiPassword = input(t("ui-ble-wifi-password"), "password", 64);
+  wifiPassword.autocomplete = "off";
+  form.append(
+    el("p", "note", t("ui-ble-wifi-note")),
+    el("p", "note", t(sat ? "ui-ble-installed-note" : "ui-ble-new-note")),
+  );
+  const search = el("button", "primary", t("ui-ble-search"));
+  search.type = "submit";
+  const row = el("div", "row");
+  row.append(search, bleButton(t("ui-cancel"), bleClosePanel));
+  form.append(row);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    search.disabled = true;
+    showError("");
+    try {
+      await tauri.core.invoke("ble_begin", {
+        name: name ? name.value : null,
+        reader: sat ? sat.reader : null,
+        wifiName: wifiName.value,
+        wifiPassword: wifiPassword.value,
+      });
+    } catch (error) {
+      showError(String(error));
+      search.disabled = false;
+      return;
+    }
+    wifiPassword.value = "";
+    bleSearch({ name: name ? name.value : sat.name, installed: !!sat });
+  });
+  bleScreen(sat ? t("ui-ble-wifi-heading", { name: sat.name }) : t("ui-ble-add-heading"), [form]);
+  $("satellite-ble").scrollIntoView({ behavior: "smooth" });
+}
+
+async function bleSearch(what) {
+  const heading = what.installed ? t("ui-ble-wifi-heading", { name: what.name }) : t("ui-ble-add-heading");
+  bleScreen(heading, [t("ui-ble-searching")]);
+  let devices;
+  try {
+    ({ devices } = await tauri.core.invoke(`${PLUGIN}ble_scan`));
+  } catch (error) {
+    await tauri.core.invoke("ble_cancel", { reason: BLE_CANCELLED }).catch(() => {});
+    bleFailed(heading, String(error));
+    return;
+  }
+  const again = bleButton(t("ui-ble-search-again"), () => bleSearch(what));
+  const cancel = bleButton(t("ui-cancel"), async () => {
+    await tauri.core.invoke("ble_cancel", { reason: BLE_CANCELLED }).catch(() => {});
+    bleClosePanel();
+  });
+  if (devices.length === 0) {
+    bleScreen(heading, [t("ui-ble-none")], again, cancel);
+    return;
+  }
+  const list = el("div", "stack");
+  for (const device of devices) {
+    list.append(bleButton(device.name, () => bleRun(heading, what, device), "primary"));
+  }
+  bleScreen(heading, [list], again, cancel);
+}
+
+function bleFailed(heading, text) {
+  bleScreen(heading, [el("p", "ble-error", text)], bleButton(t("ui-close"), bleClosePanel));
+}
+
+/// Connects and runs the session until done, failed, cancelled or timed out.
+async function bleRun(heading, what, device) {
+  const plugin = (command, args = {}) => tauri.core.invoke(`${PLUGIN}${command}`, args);
+  const session = { code: null, confirmed: false, confirmWanted: false, cancelWanted: false, pressed: false, sent: false, steps: [] };
+  bleSession = session;
+  const send = async (fragments) => {
+    for (const data of fragments) await plugin("ble_write", { data });
+  };
+  const draw = () => {
+    if (!session.code) return;
+    const lines = [];
+    const code = el("p", "ble-code", session.code);
+    if (!session.sent) lines.push(t("ui-ble-code-text"), code);
+    if (session.confirmed) lines.push(t("ui-ble-confirmed"));
+    if (session.pressed) lines.push(t("ui-ble-pressed"));
+    else if (session.confirmed) lines.push(t("ui-ble-wait-press"));
+    if (session.sent) lines.push(t("ui-ble-sent"));
+    for (const step of session.steps) lines.push(t(BLE_STEPS[step]));
+    if (session.sent) lines.push(t("ui-ble-waiting"));
+    const buttons = [];
+    if (!session.confirmed) {
+      buttons.push(bleButton(t("ui-ble-same"), () => (session.confirmWanted = true), "primary"));
+      buttons.push(bleButton(t("ui-ble-different"), () => (session.cancelWanted = true)));
+    } else if (!session.sent) {
+      buttons.push(bleButton(t("ui-cancel"), () => (session.cancelWanted = true)));
+    }
+    bleScreen(session.sent ? heading : t("ui-ble-code-heading"), lines, ...buttons);
+  };
+  /// Ends the session; `text` is the error to show, if any.
+  const end = async (reason, text) => {
+    try {
+      const out = await tauri.core.invoke("ble_cancel", { reason });
+      logReply(out.lines);
+      await send(out.send).catch(() => {});
+    } catch {
+      // The session is gone either way.
+    }
+    await plugin("ble_close").catch(() => {});
+    bleSession = null;
+    if (text) bleFailed(heading, text);
+    else bleClosePanel();
+  };
+  /// Applies a step of the core; true once the session is over.
+  const apply = async (step) => {
+    logReply(step.lines);
+    if (step.send.length) await send(step.send);
+    if (step.error) {
+      await plugin("ble_close").catch(() => {});
+      bleSession = null;
+      bleFailed(heading, step.error);
+      return true;
+    }
+    if (step.code) session.code = step.code;
+    if (step.pressed) session.pressed = true;
+    if (step.sent) session.sent = true;
+    if (BLE_STEPS[step.step]) session.steps.push(step.step);
+    if (step.done) {
+      await plugin("ble_close").catch(() => {});
+      bleSession = null;
+      bleScreen(heading, [
+        ...session.steps.map((n) => t(BLE_STEPS[n])),
+        what.installed ? t("ui-ble-done-wifi") : t("ui-ble-done-new", { name: what.name }),
+      ], bleButton(t("ui-close"), bleClosePanel));
+      await showDevices();
+      return true;
+    }
+    draw();
+    return false;
+  };
+
+  bleScreen(heading, [t("ui-ble-connecting", { name: device.name })]);
+  try {
+    const { mtu } = await plugin("ble_connect", { address: device.address });
+    if (await apply(await tauri.core.invoke("ble_start", { mtu }))) return;
+    let lastProgress = Date.now();
+    for (;;) {
+      if (session.cancelWanted) {
+        await end(BLE_CANCELLED, null);
+        return;
+      }
+      if (session.confirmWanted && !session.confirmed) {
+        session.confirmed = true;
+        lastProgress = Date.now();
+        if (await apply(await tauri.core.invoke("ble_confirm"))) return;
+      }
+      if (Date.now() - lastProgress > BLE_TIMEOUT_MS) {
+        await end(BLE_TIMEOUT, t("ui-ble-timeout"));
+        return;
+      }
+      const got = await plugin("ble_receive", { millis: 400 });
+      if (got.closed) {
+        await end(BLE_CANCELLED, t("ui-ble-closed"));
+        return;
+      }
+      if (got.data) {
+        lastProgress = Date.now();
+        if (await apply(await tauri.core.invoke("ble_data", { fragment: got.data }))) return;
+      }
+    }
+  } catch (error) {
+    await end(BLE_CANCELLED, String(error));
+  }
 }
 
 /// Turns the entry of this device into a field for its new name.

@@ -42,6 +42,16 @@ int lz_scalarmult_base(uint8_t pk[32], const uint8_t sk[32])
     return crypto_scalarmult_base(pk, sk) == 0 ? 0 : -1;
 }
 
+int lz_scalarmult(uint8_t q[32], const uint8_t sk[32], const uint8_t pk[32])
+{
+    /* libsodium refuses low-order points itself. */
+    if (crypto_scalarmult(q, sk, pk) != 0) {
+        lz_wipe(q, 32);
+        return -1;
+    }
+    return 0;
+}
+
 int lz_box_beforenm(uint8_t k[32], const uint8_t pk[32], const uint8_t sk[32])
 {
     /* libsodium refuses low-order points itself. */
@@ -86,6 +96,17 @@ int lz_crypto_init(void)
 int lz_scalarmult_base(uint8_t pk[32], const uint8_t sk[32])
 {
     return lz_tweetnacl_scalarmult_base(pk, sk);
+}
+
+int lz_scalarmult(uint8_t q[32], const uint8_t sk[32], const uint8_t pk[32])
+{
+    static const uint8_t zero[32] = {0};
+    lz_tweetnacl_scalarmult(q, sk, pk);
+    if (lz_tweetnacl_verify_32(q, zero) == 0) {
+        lz_wipe(q, 32);
+        return -1;
+    }
+    return 0;
 }
 
 int lz_box_beforenm(uint8_t k[32], const uint8_t pk[32], const uint8_t sk[32])

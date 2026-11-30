@@ -22,7 +22,7 @@ use lz_client::show::{self, no_hints, reported, when};
 use crate::lang::{self, Choice};
 
 /// A text without arguments, in the language in effect.
-fn text(id: &str) -> String {
+pub(crate) fn text(id: &str) -> String {
     lang::texts().text(id, &[])
 }
 use lz_core::store::{JsonFile, Store};
@@ -69,6 +69,7 @@ pub fn setup(app: &mut tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>
         path: path.clone(),
         flow: Mutex::new(None),
     });
+    app.manage(crate::ble::BleState::default());
     spawn_listener(app.handle().clone(), path.clone());
     #[cfg(all(desktop, any(unix, windows)))]
     spawn_local_interface(path.clone());
@@ -337,12 +338,12 @@ fn spawn_local_interface(path: PathBuf) {
 /// Result of a command: its value and the text it wrote.
 #[derive(Serialize)]
 pub struct Reply<T> {
-    value: T,
-    lines: Vec<String>,
+    pub(crate) value: T,
+    pub(crate) lines: Vec<String>,
 }
 
 /// Runs a command of `lz-client` on a thread of its own.
-async fn run<T, F>(path: PathBuf, command: F) -> Result<Reply<T>, String>
+pub(crate) async fn run<T, F>(path: PathBuf, command: F) -> Result<Reply<T>, String>
 where
     T: Send + 'static,
     F: AsyncFnOnce(&mut Ctx<Http>) -> ctx::Result<T> + Send + 'static,
@@ -367,7 +368,7 @@ where
         .unwrap_or_else(|_| Err(text("app-error-command-aborted")))
 }
 
-fn path(state: &tauri::State<'_, AppState>) -> PathBuf {
+pub(crate) fn path(state: &tauri::State<'_, AppState>) -> PathBuf {
     state.path.clone()
 }
 

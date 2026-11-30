@@ -302,9 +302,10 @@
             Before you remove a device, update your other devices: one that is still on an older
             version loses its access.
           </p>
-          <p class="note" data-i18n="ui-satellite-add-note">
-            Satellites are added with “lz satellite add” for now (development). Adding from the
-            app comes with Bluetooth setup.
+          <button id="satellite-add" type="button" hidden data-i18n="ui-ble-add">Add satellite</button>
+          <div id="satellite-ble" hidden></div>
+          <p id="satellite-add-note" class="note" data-i18n="ui-satellite-add-note">
+            Satellites are added from the Android app over Bluetooth, or with “lz satellite add”.
           </p>
           <p class="note" data-i18n="ui-devices-note">
             Removing a device does not protect you if a device is lost; in that case pair all

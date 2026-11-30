@@ -11,6 +11,7 @@
 mod answer;
 #[cfg(any(target_os = "android", test))]
 mod background;
+mod ble;
 mod commands;
 #[cfg(desktop)]
 mod desktop;
@@ -64,6 +65,11 @@ macro_rules! handler {
             commands::set_battery_reason,
             commands::texts,
             commands::set_language,
+            ble::ble_begin,
+            ble::ble_start,
+            ble::ble_data,
+            ble::ble_confirm,
+            ble::ble_cancel,
             $($extra,)*
         ]
     };

@@ -944,3 +944,21 @@ void lz_wifi(const lz_ctx *ctx, const uint8_t **name, size_t *name_len, const ui
     *password = ctx->wifi_password;
     *password_len = ctx->wifi_password_len;
 }
+
+int lz_set_wifi(lz_ctx *ctx, const uint8_t *name, size_t name_len, const uint8_t *password,
+                size_t password_len)
+{
+    if (!ctx->installed || name_len > LZ_MAX_WIFI_NAME_LEN ||
+        password_len > LZ_MAX_WIFI_PASSWORD_LEN || !lz_utf8_valid(name, name_len) ||
+        !lz_utf8_valid(password, password_len)) {
+        return LZ_E_ARG;
+    }
+    lz_wipe(ctx->wifi_name, sizeof ctx->wifi_name);
+    lz_wipe(ctx->wifi_password, sizeof ctx->wifi_password);
+    memcpy(ctx->wifi_name, name, name_len);
+    ctx->wifi_name_len = (uint8_t)name_len;
+    memcpy(ctx->wifi_password, password, password_len);
+    ctx->wifi_password_len = (uint8_t)password_len;
+    ctx->dirty = 1;
+    return LZ_OK;
+}

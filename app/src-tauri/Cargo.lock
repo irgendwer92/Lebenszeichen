@@ -2245,6 +2245,7 @@ dependencies = [
  "lz-client",
  "lz-core",
  "ndk-context",
+ "rand_core 0.6.4",
  "rustls-platform-verifier",
  "serde",
  "serde_json",
@@ -2390,6 +2391,7 @@ version = "0.0.0"
 dependencies = [
  "crypto_box",
  "crypto_secretbox",
+ "curve25519-dalek",
  "lz-wire",
  "rand_core 0.6.4",
  "serde",

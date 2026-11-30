@@ -442,6 +442,10 @@ uint64_t lz_next_request_at(const lz_ctx *ctx, uint8_t contact, uint64_t now);
 /* The WiFi of the setup, for the adapter. */
 void lz_wifi(const lz_ctx *ctx, const uint8_t **name, size_t *name_len,
              const uint8_t **password, size_t *password_len);
+/* Replaces the WiFi (setup over BLE, wire-format.md "Setup over BLE");
+ * UTF-8 within the limits of the setup. The caller stores the state. */
+int lz_set_wifi(lz_ctx *ctx, const uint8_t *name, size_t name_len, const uint8_t *password,
+                size_t password_len);
 
 #ifdef __cplusplus
 }
